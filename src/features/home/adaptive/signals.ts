@@ -6,7 +6,7 @@ import { surface } from "@/lib/proactive/surface";
 import { expandEvents } from "@/lib/scheduling/recurrence";
 import { addDaysToKey, dateKeyInZone, daysBetweenKeys, startOfDayInZone } from "@/lib/scheduling/zoned";
 import { toNudge, type Nudge } from "../proactive";
-import { WORKLOAD_KINDS, type DayLoad, type DeadlineItem, type FocusData, type GoalsData, type NowData, type OpenTimeData, type ProgressData } from "./types";
+import { WORKLOAD_KINDS, type CheckInItem, type DayLoad, type DeadlineItem, type FocusData, type GoalsData, type NowData, type OpenTimeData, type ProgressData } from "./types";
 
 /**
  * Step 2 of the adaptive Home: plain facts from data already loaded.
@@ -45,8 +45,10 @@ export type HomeSignals = {
   focus: FocusData | null;
   /** 3 = overdue or due today, 2 = due tomorrow or short on time, 1 = worth doing, 0 = none. */
   focusUrgency: 0 | 1 | 2 | 3;
-  /** Task due dates (overdue up to a week back) and one-off fixed events, next 14 days, in time order. */
+  /** Task due dates and one-off fixed events, next 14 days, in time order. Past due dates are check-ins instead. */
   deadlines: DeadlineItem[];
+  /** Tasks whose due date passed (up to two weeks back): "Did you do it?", newest first. */
+  checkIns: CheckInItem[];
   /** The next 7 days, from the engine. Null without an analysis. */
   week: DayLoad[] | null;
   workloadWarnings: Nudge[];
@@ -63,6 +65,7 @@ export type HomeSignals = {
 };
 
 export const DEADLINE_LOOKBACK_DAYS = 7;
+export const CHECK_IN_LOOKBACK_DAYS = 14;
 export const DEADLINE_LOOKAHEAD_DAYS = 14;
 const MAX_IDEAS = 3;
 const MINUTE = 60_000;
@@ -79,7 +82,8 @@ export function collectDeadlines(input: Pick<SignalInput, "now" | "todayKey" | "
     if (!Number.isFinite(dueMs)) continue;
     const dateKey = dateKeyInZone(new Date(dueMs), tz);
     const days = daysBetweenKeys(todayKey, dateKey);
-    if (days < -DEADLINE_LOOKBACK_DAYS || days > DEADLINE_LOOKAHEAD_DAYS) continue;
+    // A passed due date is a question ("Did you do it?"), not a deadline.
+    if (dueMs <= now.getTime() || days > DEADLINE_LOOKAHEAD_DAYS) continue;
     items.push({
       id: t.id,
       kind: "task",
@@ -89,7 +93,7 @@ export function collectDeadlines(input: Pick<SignalInput, "now" | "todayKey" | "
       days,
       at: new Date(dueMs).toISOString(),
       allDay: false,
-      overdue: dueMs <= now.getTime(),
+      overdue: false,
       areaId: t.lifeAreaId ?? null,
       priority: t.priority,
     });
@@ -122,6 +126,20 @@ export function collectDeadlines(input: Pick<SignalInput, "now" | "todayKey" | "
     });
   }
   return items.sort((a, b) => a.at.localeCompare(b.at) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}
+
+/** Open tasks whose due date passed, newest first. Two weeks back at most: older ones stay quietly in Tasks. */
+export function collectCheckIns(input: Pick<SignalInput, "now" | "todayKey" | "timeZone" | "openTasks">): CheckInItem[] {
+  const out: (CheckInItem & { dueMs: number })[] = [];
+  for (const t of input.openTasks) {
+    if (t.status === "done" || !t.dueAt || t.parentTaskId) continue;
+    const dueMs = Date.parse(t.dueAt);
+    if (!Number.isFinite(dueMs) || dueMs > input.now.getTime()) continue;
+    const dateKey = dateKeyInZone(new Date(dueMs), input.timeZone);
+    if (daysBetweenKeys(input.todayKey, dateKey) < -CHECK_IN_LOOKBACK_DAYS) continue;
+    out.push({ taskId: t.id, title: t.title, dateKey, repeating: !!t.repeat, areaId: t.lifeAreaId ?? null, dueMs });
+  }
+  return out.sort((a, b) => b.dueMs - a.dueMs || a.taskId.localeCompare(b.taskId)).map((i) => ({ taskId: i.taskId, title: i.title, dateKey: i.dateKey, repeating: i.repeating, areaId: i.areaId }));
 }
 
 function weekFrom(a: Analysis, overloadedDates: ReadonlySet<string>): DayLoad[] {
@@ -283,6 +301,7 @@ export function evaluateSignals(input: SignalInput): HomeSignals {
     focus,
     focusUrgency: urgencyOf(focus, tasks, input),
     deadlines: collectDeadlines(input),
+    checkIns: collectCheckIns(input),
     week: a ? weekFrom(a, overloadedDates) : null,
     workloadWarnings,
     coveredWarnings,

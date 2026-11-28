@@ -61,11 +61,11 @@ describe("suggestion cards: before / after", () => {
     expectCinematic(risk.message);
   });
 
-  it("overdue gets straight to the choice", () => {
+  it("a passed due date never becomes an 'overdue' suggestion (Home asks 'Did you do it?')", () => {
     const t = task({ title: "Lab report", dueAt: due("2026-11-17"), estimatedMinutes: 60 });
-    const [c] = detect(input({ tasks: [t] }));
-    // Before: "“Lab report” was due yesterday. Want me to find time to finish it, or is it already done?"
-    expect(c.message).toBe("“Lab report” is overdue. It was due yesterday. I'd find time to finish it, unless it's already done.");
+    const out = detect(input({ tasks: [t] }));
+    expect(out.some((c) => c.kind === "overdue")).toBe(false);
+    expect(out.map((c) => c.message).join(" ").toLowerCase()).not.toContain("overdue");
   });
 
   it("start early names the real session count and the day it would pile onto", () => {

@@ -10,7 +10,7 @@ import { factVisual, shortDuration } from "./plan-visual";
  * a short line in the assistant's voice with one or two quiet buttons.
  */
 
-const CHIP =
+export const CHIP =
   "rounded-xl border px-3.5 py-2 text-[13px] font-semibold pointer-coarse:px-3.5 pointer-coarse:py-2.5 pointer-coarse:text-[13.5px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
 
 export function ChipRow({

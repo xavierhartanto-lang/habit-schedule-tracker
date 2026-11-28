@@ -111,7 +111,7 @@ describe("homeProactive", () => {
   });
 
   it("leads with a fresh high-priority recommendation when there's no brief", () => {
-    const top = rec({ priority: "high", kind: "overdue" });
+    const top = rec({ priority: "high", kind: "deadline_soon" });
     const second = rec({ priority: "medium" });
     const p = homeProactive(state({ recommendations: [top, second] }), true);
     expect(p.opening?.recommendationId).toBe(top.id);

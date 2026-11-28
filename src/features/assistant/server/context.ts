@@ -115,7 +115,12 @@ export function toKnownFacts(ctx: UserContext): KnownFact[] {
 function taskLine(t: Task, timeZone: string): string {
   const due = dueParts(t.dueAt, timeZone);
   // Priority first; a due date only when the task has one.
-  const parts = [`${t.priority} priority`, due ? `due ${due.date}${due.time ? ` ${due.time}` : ""}` : null].filter(Boolean);
+  // A passed due date is a question for the user ("Did you do it?"), never "overdue".
+  const passed = !!t.dueAt && Date.parse(t.dueAt) <= Date.now();
+  const parts = [
+    `${t.priority} priority`,
+    due ? `${passed ? "due date passed, ask if they did it:" : "due"} ${due.date}${due.time ? ` ${due.time}` : ""}` : null,
+  ].filter(Boolean);
   return `${t.title} (${parts.join(", ")})`;
 }
 

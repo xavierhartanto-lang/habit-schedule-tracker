@@ -2,7 +2,7 @@
 
 import { DataValidationError } from "@/lib/db/client";
 import { markPastSessionsDone } from "@/lib/db/events";
-import { createSteps, createTask, deleteTask, getTask, listOpenTasks, setTaskStatus, updateTask } from "@/lib/db/tasks";
+import { createSteps, createTask, deleteTask, getTask, letTaskPass, listOpenTasks, restoreTaskSnapshot, setTaskStatus, snapshotTask, updateTask, type TaskAnswerSnapshot } from "@/lib/db/tasks";
 import { getSessionUser } from "@/lib/auth/session";
 import { AiError } from "@/lib/ai/errors";
 import { suggestBreakdown } from "@/lib/ai/service";
@@ -37,6 +37,34 @@ export async function setTaskDone(id: string, done: boolean): Promise<ActionResu
     // Plan vs reality: finishing the task means its past sessions happened. Never blocks the check-off.
     if (done) await markPastSessionsDone(userId, id).catch((e) => console.error("[tasks] session outcomes not recorded", e));
   });
+}
+
+/**
+ * "Did you do it?" for a task whose due date passed. Yes: checked off (a
+ * repeating task moves to its next time). No: it simply didn't happen; the
+ * date is let go (or moves to the next repeat). Nothing is ever "overdue".
+ * Returns what Undo needs to put the task back exactly.
+ */
+export async function answerDidYouDoIt(
+  id: string,
+  did: boolean,
+): Promise<{ ok: true; undo: TaskAnswerSnapshot } | { ok: false; error: string }> {
+  let undo: TaskAnswerSnapshot | null = null;
+  const r = await runAction(PATHS, async (userId) => {
+    const timeZone = await profileTimeZone(userId);
+    undo = await snapshotTask(userId, id);
+    if (did) {
+      await setTaskStatus(userId, id, "done", timeZone);
+      await markPastSessionsDone(userId, id).catch((e) => console.error("[tasks] session outcomes not recorded", e));
+    } else {
+      await letTaskPass(userId, id, timeZone);
+    }
+  });
+  return r.ok && undo ? { ok: true, undo } : { ok: false, error: r.ok ? "Could not save. Try again in a moment." : r.error };
+}
+
+export async function undoDidYouDoIt(snapshot: TaskAnswerSnapshot): Promise<ActionResult> {
+  return runAction(PATHS, (userId) => restoreTaskSnapshot(userId, snapshot));
 }
 
 export async function removeTask(id: string): Promise<ActionResult> {

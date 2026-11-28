@@ -119,11 +119,16 @@ describe("adaptive Home: approaching deadlines", () => {
 });
 
 describe("adaptive Home: unfinished work", () => {
-  it("surfaces overdue tasks first", () => {
+  it("asks 'Did you do it?' about a passed due date, first on the page, and never calls it overdue", () => {
     const late = task({ title: "Math worksheet", dueAt: due(-2), priority: "medium" });
     const { layout } = scenario({ tasks: [late, task({ title: "Read ch. 4", dueAt: due(6) })] });
-    expect(section(layout, "focus")?.data.why).toMatch(/^Overdue since/);
-    expect(section(layout, "focus")?.priority).toBe(90);
+    const check = section(layout, "check_in");
+    expect(check?.data.items.map((i) => i.title)).toEqual(["Math worksheet"]);
+    expect(layout.sections[0].kind).toBe("check_in");
+    // Not pushed as work to do, and not in Due soon.
+    expect(section(layout, "focus")?.data.taskId).not.toBe(late.id);
+    expect(section(layout, "deadlines")?.data.items.some((i) => i.id === late.id) ?? false).toBe(false);
+    expect(JSON.stringify(layout).toLowerCase()).not.toContain("overdue since");
   });
 
   it("shows engine suggestions the conversation isn't already showing", () => {

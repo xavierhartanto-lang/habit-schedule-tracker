@@ -12,7 +12,7 @@ import { useState, useTransition } from "react";
  */
 
 const LEVELS: { value: ProactivityLevel; label: string; description: string }[] = [
-  { value: "minimal", label: "Minimal", description: "Only urgent things, like an overdue task. At most one at a time." },
+  { value: "minimal", label: "Minimal", description: "Only urgent things, like a deadline that won't fit. At most one at a time." },
   { value: "balanced", label: "Balanced", description: "A daily brief and up to two suggestions when they matter." },
   { value: "proactive", label: "More proactive", description: "Up to three suggestions, including early heads-ups." },
 ];

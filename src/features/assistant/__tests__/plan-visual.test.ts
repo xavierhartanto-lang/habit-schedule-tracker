@@ -36,7 +36,6 @@ describe("choosePlanVisual", () => {
 
 describe("leftOutTag", () => {
   it("reads the planner's wording", () => {
-    expect(leftOutTag({ title: "x", minutes: 0, reason: "No room left today. It's overdue, so it's first in line next." })).toEqual({ label: "Overdue · next up", tone: "danger" });
     expect(leftOutTag({ title: "x", minutes: 0, reason: "No room left today. Due today, and there's time before then." })).toEqual({ label: "Due today", tone: "warn" });
     expect(leftOutTag({ title: "x", minutes: 0, reason: "No room left today. Due Friday, and it's tight." })?.label).toBe("Tight · due Friday");
     expect(leftOutTag({ title: "x", minutes: 45, reason: "There isn't enough free time." })).toEqual({ label: "45m short", tone: "warn" });

@@ -149,7 +149,8 @@ export function validateTaskForm(raw: unknown): ValidationResult<TaskWrite> {
 
 // ---------- Due dates ----------
 
-export type DueBucket = "overdue" | "today" | "week" | "later" | "none";
+/** "passed": the due date is behind us. Asked "Did you do it?", never called overdue. */
+export type DueBucket = "passed" | "today" | "week" | "later" | "none";
 
 export function dueParts(dueAt: string | null, timeZone: string): { date: string; time: string | null } | null {
   if (!dueAt) return null;
@@ -161,7 +162,7 @@ export function dueParts(dueAt: string | null, timeZone: string): { date: string
 export function dueBucket(task: Pick<Task, "dueAt">, todayKey: string, timeZone: string): DueBucket {
   const due = dueParts(task.dueAt, timeZone);
   if (!due) return "none";
-  if (due.date < todayKey) return "overdue";
+  if (due.date < todayKey) return "passed";
   if (due.date === todayKey) return "today";
   if (due.date <= addDaysToKey(todayKey, 6)) return "week";
   return "later";
@@ -174,7 +175,7 @@ export type TaskFilter = {
   /** "all", "none" (uncategorized) or a life area id. */
   area: string;
   priority: "all" | TaskPriority;
-  due: "all" | "overdue" | "today" | "week" | "none";
+  due: "all" | "passed" | "today" | "week" | "none";
 };
 
 export type TaskSort = "due" | "priority" | "created" | "duration";
@@ -194,7 +195,7 @@ export function filterTasks(
     if (filter.priority !== "all" && t.priority !== filter.priority) return false;
     if (filter.due !== "all") {
       const bucket = dueBucket(t, ctx.todayKey, ctx.timeZone);
-      if (filter.due === "week") return bucket === "today" || bucket === "week" || bucket === "overdue";
+      if (filter.due === "week") return bucket === "today" || bucket === "week" || bucket === "passed";
       if (bucket !== filter.due) return false;
     }
     return true;

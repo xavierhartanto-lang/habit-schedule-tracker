@@ -131,7 +131,7 @@ export function homeProactive(state: ProactiveState | null, aiConfigured: boolea
   if (state.today.behind) {
     const chip: ProactiveChip = { label: "I'm behind", act: { kind: "catch_up" } };
     if (!opening) {
-      opening = { message: "Some work is overdue or won't fit before it's due. Want a catch-up plan for the week?", chips: [{ ...chip, primary: true }], recommendationId: null };
+      opening = { message: "Some work won't fit before it's due. Want a catch-up plan for the week?", chips: [{ ...chip, primary: true }], recommendationId: null };
     } else {
       const at = opening.chips.findIndex((c) => c.act.kind === "dismiss");
       const chips = [...opening.chips];

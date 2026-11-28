@@ -122,36 +122,8 @@ function taskPriority(t: TaskLoad, base: RecommendationPriority): Recommendation
   return base;
 }
 
-function overdue(t: TaskLoad, a: Analysis): Candidate | null {
-  if (t.dueMs === null || t.dueMs > a.nowMs || !t.dueDate) return null;
-  const daysLate = daysBetweenKeys(t.dueDate, a.todayKey);
-  // Edited after it went overdue without a new due date: the user has seen it.
-  const acknowledged = !!t.task.updatedAt && Date.parse(t.task.updatedAt) > t.dueMs + 3_600_000;
-  const priority: RecommendationPriority =
-    t.task.priority === "low" || acknowledged || daysLate > 21 ? "low" : t.task.priority === "high" ? "high" : "medium";
-  const when = daysLate === 0 ? "earlier today" : daysLate === 1 ? "yesterday" : `on ${shortDate(t.dueDate)}`;
-  const actions: RecommendationAction[] = [
-    t.remaining && t.remaining > 0
-      ? scheduleWork(t, t.remaining, `Find ${duration(clampMinutes(t.remaining))} to finish`)
-      : ask("find_time", "Find time to finish", `Help me find time to finish ${quote(t.task.title)}.`),
-    markComplete(t),
-    newDueDate(t),
-  ];
-  if (t.task.priority !== "low") actions.push(lowerPriority(t, "Not important now"));
-  return {
-    dedupeKey: `overdue:${t.task.id}:${t.dueDate}`,
-    kind: "overdue",
-    priority,
-    title: `${t.task.title} is overdue`,
-    reason: `It was due ${when} and is still open.`,
-    message: `${quote(t.task.title)} is overdue. It was due ${when}. I'd find time to finish it, unless it's already done.`,
-    facts: factsFor(t),
-    actions,
-    taskId: t.task.id,
-    commitmentIds: [],
-    date: t.dueDate,
-  };
-}
+// A passed due date gets no recommendation: Home asks "Did you do it?" instead
+// (check-in section), so a task is never called overdue.
 
 function atRisk(t: TaskLoad, a: Analysis): Candidate | null {
   if (t.dueMs === null || t.dueMs <= a.nowMs || !t.dueDate || !t.unscheduled) return null;
@@ -306,7 +278,7 @@ function startEarly(t: TaskLoad, a: Analysis): Candidate | null {
 }
 
 /** Order matters: the first detector that fires is the one recommendation for that task. */
-const TASK_DETECTORS = [overdue, atRisk, postponed, deadlineSoon, missedSession, startEarly];
+const TASK_DETECTORS = [atRisk, postponed, deadlineSoon, missedSession, startEarly];
 
 // ---------------------------------------------------------------------------
 // Broken plans: sessions that now collide with the calendar

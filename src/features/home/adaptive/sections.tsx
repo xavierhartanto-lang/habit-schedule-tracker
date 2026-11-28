@@ -3,7 +3,8 @@ import { BehindButton } from "./suggestion-items";
 import { findArea } from "@/lib/domain/life-areas";
 import type { LifeAreaRecord } from "@/lib/domain/types";
 import { formatDuration } from "@/lib/scheduling/time";
-import { formatDateKey, formatTimeInZone } from "@/lib/scheduling/zoned";
+import { addDaysToKey, formatDateKey, formatTimeInZone } from "@/lib/scheduling/zoned";
+import { DidYouDoIt } from "@/features/tasks/did-you-do-it";
 import { cn } from "@/lib/utils/cn";
 import { CalendarDays, CircleCheck, Flag, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -21,8 +22,15 @@ import type { DayLoad, DeadlineItem, HomeSection, SectionKind } from "./types";
 type Ctx = { timeZone: string; todayKey: string; areas: LifeAreaRecord[] };
 type ViewProps<K extends SectionKind> = { section: Extract<HomeSection, { kind: K }>; ctx: Ctx };
 
+/** "today", "yesterday", "Sun, Nov 22": a plain date, never "overdue". */
+function dueWhen(dateKey: string, todayKey: string): string {
+  if (dateKey === todayKey) return "today";
+  if (dateKey === addDaysToKey(todayKey, -1)) return "yesterday";
+  return formatDateKey(dateKey, { weekday: "short", month: "short", day: "numeric" });
+}
+
 function dayLabel(days: number, key: string) {
-  if (days < 0) return "Overdue";
+  if (days < 0) return formatDateKey(key, { weekday: "short", month: "short", day: "numeric" });
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
   if (days < 7) return formatDateKey(key, { weekday: "long" });
@@ -31,7 +39,6 @@ function dayLabel(days: number, key: string) {
 
 function whenOf(i: DeadlineItem, tz: string) {
   const day = dayLabel(i.days, i.dateKey);
-  if (i.overdue) return `Overdue · was due ${formatDateKey(i.dateKey, { weekday: "short", month: "short", day: "numeric" })}`;
   if (i.kind === "task") return `Due ${i.days < 2 ? day.toLowerCase() : day}`;
   return `${day} · ${i.allDay ? "All day" : formatTimeInZone(new Date(i.at), tz)}`;
 }
@@ -44,12 +51,12 @@ function ItemList({ items, ctx }: { items: DeadlineItem[]; ctx: Ctx }) {
           <LifeAreaDot area={findArea(ctx.areas, i.areaId)} className="mt-[7px]" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13.5px] leading-snug text-ink">{i.title}</p>
-            <p className={cn("mt-0.5 flex items-center gap-1 text-[12px] tabular-nums", i.overdue ? "text-danger" : "text-ink-3")}>
+            <p className="mt-0.5 flex items-center gap-1 text-[12px] tabular-nums text-ink-3">
               {i.kind === "event" ? <CalendarDays aria-hidden className="size-3" /> : <CircleCheck aria-hidden className="size-3" />}
               {whenOf(i, ctx.timeZone)}
             </p>
           </div>
-          {i.priority === "high" && !i.overdue && <span className="pt-0.5 text-[11px] font-medium text-danger">High</span>}
+          {i.priority === "high" && <span className="pt-0.5 text-[11px] font-medium text-danger">High</span>}
         </li>
       ))}
     </ul>
@@ -244,6 +251,7 @@ function GettingStartedView({ section }: ViewProps<"getting_started">) {
 type Meta = { title: string; href?: string; hrefLabel?: string; icon?: ReactNode };
 
 const META: Record<SectionKind, Meta> = {
+  check_in: { title: "Did you do it?", href: "/tasks", hrefLabel: "Tasks" },
   focus: { title: "Start here", href: "/tasks", hrefLabel: "Tasks" },
   deadlines: { title: "Due soon", href: "/tasks", hrefLabel: "Tasks" },
   workload: { title: "Workload", href: "/calendar?view=week", hrefLabel: "Week" },
@@ -258,6 +266,17 @@ const META: Record<SectionKind, Meta> = {
 
 function Body({ section, ctx }: { section: HomeSection; ctx: Ctx }) {
   switch (section.kind) {
+    case "check_in":
+      return (
+        <DidYouDoIt
+          tasks={section.data.items.map((i) => ({
+            id: i.taskId,
+            title: i.title,
+            dueLabel: `Was due ${dueWhen(i.dateKey, ctx.todayKey)}`,
+            repeating: i.repeating,
+          }))}
+        />
+      );
     case "focus":
       return <FocusView section={section} ctx={ctx} />;
     case "deadlines":
