@@ -45,7 +45,6 @@ export type Tone = "plain" | "warn" | "danger";
  */
 export function leftOutTag(entry: PlanView["unscheduled"][number]): { label: string; tone: Tone } | null {
   const r = entry.reason;
-  if (/overdue/i.test(r)) return { label: "Overdue · next up", tone: "danger" };
   if (/it's tight/i.test(r)) {
     const due = r.match(/Due ([^,.]+)/);
     return { label: due ? `Tight · due ${lower(due[1])}` : "Tight", tone: "danger" };

@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils/cn";
 import { CalendarPlus, Check, CircleCheck, Clock, Flag, ListTree, Plus, Repeat, Target, Trash2, X } from "lucide-react";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { removeTask, saveTask, setTaskDone } from "./actions";
+import { DidYouDoIt } from "./did-you-do-it";
 import { formatDue } from "./format";
 import { PRIORITY_LABEL, PriorityDot, PriorityPicker, PriorityTag } from "./priority";
 import { StepsPanel } from "./steps-panel";
@@ -110,9 +111,8 @@ export function TaskBoard({
   }, [rows]);
   const parentTitle = (t: Task) => (t.parentTaskId ? optimistic.find((p) => p.id === t.parentTaskId)?.title ?? null : null);
   const openCount = optimistic.filter((t) => t.status !== "done").length;
-  const overdueCount = optimistic.filter(
-    (t) => t.status !== "done" && dueBucket(t, todayKey, timeZone) === "overdue",
-  ).length;
+  // A passed due date is a question, not a red flag: "Did you do it?" sits above the list.
+  const passed = optimistic.filter((t) => t.status !== "done" && !t.parentTaskId && dueBucket(t, todayKey, timeZone) === "passed");
 
   const toggle = (t: Task) =>
     startToggle(async () => {
@@ -146,15 +146,7 @@ export function TaskBoard({
                 { value: "all", label: "All" },
               ]}
             />
-            {overdueCount > 0 && filter.status !== "done" && (
-              <button
-                type="button"
-                onClick={() => setF("due", filter.due === "overdue" ? "all" : "overdue")}
-                className="text-[12px] font-medium text-danger hover:underline"
-              >
-                {overdueCount} overdue
-              </button>
-            )}
+
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <FilterSelect label="Life area" value={filter.area} onChange={(v) => setF("area", v)}>
@@ -185,6 +177,20 @@ export function TaskBoard({
           <p role="alert" className="px-4 pt-3 text-[13px] text-danger">
             {toggleError}
           </p>
+        )}
+
+        {passed.length > 0 && filter.status !== "done" && (
+          <div className="border-b border-border px-4 py-3">
+            <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-3">Did you do it?</p>
+            <DidYouDoIt
+              tasks={passed.slice(0, 5).map((t) => ({
+                id: t.id,
+                title: t.title,
+                dueLabel: `Was due ${(formatDue(t.dueAt, timeZone, todayKey) ?? "").replace(/^Yesterday/, "yesterday")}`,
+                repeating: !!t.repeat,
+              }))}
+            />
+          </div>
         )}
 
         <div className="p-2">
@@ -325,7 +331,6 @@ function TaskRow({
 }) {
   const done = t.status === "done";
   const due = formatDue(t.dueAt, timeZone, todayKey);
-  const overdue = !done && dueBucket(t, todayKey, timeZone) === "overdue";
   return (
     <li className={cn("group flex items-start gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-surface-2", step && !parentTitle && "ml-7")}>
       <button
@@ -355,7 +360,7 @@ function TaskRow({
             </span>
           )}
           {due && (
-            <span className={cn("inline-flex items-center gap-1 text-[12px]", overdue ? "font-medium text-danger" : "text-ink-3")}>
+            <span className="inline-flex items-center gap-1 text-[12px] text-ink-3">
               <Flag className="size-3" /> {due}
             </span>
           )}

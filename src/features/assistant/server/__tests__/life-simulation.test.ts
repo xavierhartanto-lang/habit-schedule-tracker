@@ -43,7 +43,7 @@ vi.mock("@/lib/db/scheduling", async () => {
     }),
   };
 });
-vi.mock("@/lib/db/events", () => ({ linkSessionsToTask: async () => {}, markPastSessionsDone: async () => {} }));
+vi.mock("@/lib/db/events", () => ({ getEvent: async () => null, linkSessionsToTask: async () => {}, markPastSessionsDone: async () => {} }));
 vi.mock("@/lib/db/profiles", () => ({ getPreferences: async () => ({ weekStartsOn: 1 }), getProfile: async () => ({ timezone: "America/Los_Angeles" }) }));
 vi.mock("@/features/google/server/client", async () => {
   const { fakeClient } = await import("./sim/fake-google");

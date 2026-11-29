@@ -113,7 +113,7 @@ describe("tasks", () => {
   const ctx = { todayKey: "2026-11-18", timeZone: TZ };
 
   it("buckets due dates", () => {
-    expect(dueBucket(tasks[0], ctx.todayKey, TZ)).toBe("overdue");
+    expect(dueBucket(tasks[0], ctx.todayKey, TZ)).toBe("passed");
     expect(dueBucket(tasks[1], ctx.todayKey, TZ)).toBe("later");
     expect(dueBucket(tasks[3], ctx.todayKey, TZ)).toBe("none");
   });
@@ -121,7 +121,7 @@ describe("tasks", () => {
   it("filters and sorts", () => {
     expect(filterTasks(tasks, DEFAULT_TASK_FILTER, ctx).map((x) => x.id)).toEqual(["a", "bb", "dddd"]);
     expect(filterTasks(tasks, { ...DEFAULT_TASK_FILTER, area: AREA }, ctx).map((x) => x.id)).toEqual(["bb"]);
-    expect(filterTasks(tasks, { ...DEFAULT_TASK_FILTER, area: "none", due: "overdue" }, ctx).map((x) => x.id)).toEqual(["a"]);
+    expect(filterTasks(tasks, { ...DEFAULT_TASK_FILTER, area: "none", due: "passed" }, ctx).map((x) => x.id)).toEqual(["a"]);
     expect(sortTasks(tasks, "priority").map((x) => x.id)).toEqual(["bb", "dddd", "a", "ccc"]);
     expect(sortTasks(tasks, "due").map((x) => x.id)).toEqual(["a", "bb", "dddd", "ccc"]);
     expect(sortTasks(tasks, "duration")[0].id).toBe("dddd");

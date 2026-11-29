@@ -366,22 +366,11 @@ describe("no calendar changes without approval", () => {
   });
 });
 
-describe("overdue and deprioritized tasks", () => {
-  it("raises an important overdue task, softens one the user already touched", () => {
+describe("passed due dates", () => {
+  it("are never pushed as overdue work: no suggestion, no focus, no catch-up", () => {
     const late = task({ title: "Late lab", dueAt: due("2026-11-16"), estimatedMinutes: 60, priority: "high" });
-    const [c] = detect(input({ tasks: [late] }));
-    expect(c).toMatchObject({ kind: "overdue", priority: "high", title: "Late lab is overdue" });
-    expect(c.actions.map((a) => a.kind)).toEqual(["schedule_work", "mark_complete", "ask", "change_priority"]);
-    const touched = { ...late, priority: "medium" as const, updatedAt: due("2026-11-17", "12:00") };
-    expect(detect(input({ tasks: [touched] }))[0].priority).toBe("low");
-  });
-
-  it("finishing time for an overdue task lands in the next few days, due date untouched", () => {
-    const late = task({ title: "Late lab", dueAt: due("2026-11-16"), estimatedMinutes: 60 });
-    const data = input({ tasks: [late] });
-    const plan = propose(detect(data)[0].actions[0], data);
-    expect(plan.items[0].action).toBe("schedule_block");
-    expect(plan.items.every((i) => i.action !== "update_task")).toBe(true);
+    const out = detect(input({ tasks: [late] }));
+    expect(out.filter((c) => c.taskId === late.id)).toEqual([]);
   });
 });
 
@@ -408,7 +397,7 @@ describe("frequency controls", () => {
   const recs = [
     rec({ priority: "low", kind: "start_early" }),
     rec({ priority: "medium", kind: "overload_day" }),
-    rec({ priority: "high", kind: "overdue" }),
+    rec({ priority: "high", kind: "deadline_soon" }),
     rec({ priority: "high", kind: "plan_broken", raisedRecently: true }),
     rec({ priority: "medium", status: "dismissed" }),
   ];
@@ -420,9 +409,9 @@ describe("frequency controls", () => {
   });
 
   it("limits by level, fresh first", () => {
-    expect(surface(recs, opts("minimal")).map((r) => r.kind)).toEqual(["overdue"]);
-    expect(surface(recs, opts("balanced")).map((r) => r.kind)).toEqual(["overdue", "overload_day"]);
-    expect(surface(recs, opts("proactive")).map((r) => r.kind)).toEqual(["overdue", "overload_day", "start_early"]);
+    expect(surface(recs, opts("minimal")).map((r) => r.kind)).toEqual(["deadline_soon"]);
+    expect(surface(recs, opts("balanced")).map((r) => r.kind)).toEqual(["deadline_soon", "overload_day"]);
+    expect(surface(recs, opts("proactive")).map((r) => r.kind)).toEqual(["deadline_soon", "overload_day", "start_early"]);
     expect(surface(recs, { ...opts("minimal"), mode: "all" })).toHaveLength(4);
   });
 

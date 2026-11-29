@@ -37,7 +37,8 @@ export function catchUpPlan(a: Analysis, days = CATCH_UP_DAYS): CatchUp {
   const grace = startOfDayInZone(addDaysToKey(a.todayKey, OVERDUE_GRACE_DAYS + 1), a.timeZone).getTime();
   const work = a.tasks
     .filter((t) => (t.unscheduled ?? 0) >= 15 && t.dueMs !== null && t.dueMs < end)
-    .filter((t) => t.dueMs! > a.nowMs || t.task.priority !== "low")
+    // A passed due date is a "Did you do it?" question, not work you're behind on.
+    .filter((t) => t.dueMs! > a.nowMs)
     .map((t) => ({ t, overdue: t.dueMs! <= a.nowMs, deadlineMs: t.dueMs! <= a.nowMs ? grace : t.dueMs! }))
     .sort(
       (x, y) =>
@@ -97,10 +98,10 @@ export function catchUpPlan(a: Analysis, days = CATCH_UP_DAYS): CatchUp {
   const behind = overdue || dropped.length > 0 || work.some((w) => (w.t.unscheduled ?? 0) > capacityBefore(a, w.deadlineMs));
 
   const summary = !work.length
-    ? "Nothing overdue or due in the next week still needs time. The user is not behind on tasks."
+    ? "Nothing due in the next week still needs time. The user is not behind on tasks."
     : dropped.length
       ? `Catch-up plan: sessions for ${keep.length} task${keep.length === 1 ? "" : "s"} are on the card, most urgent first. ${dropped.map((d) => quote(d.t.task.title)).join(", ")} ${dropped.length === 1 ? "doesn't" : "don't"} fit this week; recommend letting ${dropped.length === 1 ? "it" : "them"} wait (or asking for more time), not squeezing it in.`
-      : `Catch-up plan: everything overdue or due this week fits. Sessions for ${keep.length} task${keep.length === 1 ? "" : "s"} are on the card, most urgent first.`;
+      : `Catch-up plan: everything due this week fits. Sessions for ${keep.length} task${keep.length === 1 ? "" : "s"} are on the card, most urgent first.`;
 
   return {
     keep: keep.map((w) => ({ t: w.t, minutes: w.t.unscheduled ?? 0, deadlineMs: w.deadlineMs })),

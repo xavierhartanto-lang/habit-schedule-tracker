@@ -20,10 +20,8 @@ function rankTask(t: TaskLoad, a: Analysis): Ranked | null {
   const p = t.task.priority;
   if (t.dueMs !== null && t.dueDate) {
     const days = daysBetweenKeys(a.todayKey, t.dueDate);
-    if (t.dueMs <= a.nowMs) {
-      if (p === "low" || days < -21) return null;
-      return { t, rank: 0, why: `Overdue since ${shortDate(t.dueDate)}` };
-    }
+    // A passed due date is a "Did you do it?" check-in on Home, not work to push.
+    if (t.dueMs <= a.nowMs) return null;
     const nothingPlanned = t.unscheduled === null ? t.futureBlocks.length === 0 : t.unscheduled > 0;
     if (days === 0) return { t, rank: 1, why: "Due today" };
     if (days === 1) return { t, rank: 2, why: "Due tomorrow" };
@@ -132,7 +130,6 @@ export function planDayPicks(a: Analysis, date: string): DayPlan {
 function leftOutReason(t: TaskLoad, a: Analysis, dayWord: string): string {
   const base = `No room left ${dayWord}.`;
   if (!t.dueDate || t.dueMs === null) return base;
-  if (t.dueMs <= a.nowMs) return `${base} It's overdue, so it's first in line next.`;
   const after = capacityBefore(a, t.dueMs);
   return after >= (t.unscheduled ?? 0) ? `${base} Due ${dayPhrase(t.dueDate, a.todayKey)}, and there's time before then.` : `${base} Due ${dayPhrase(t.dueDate, a.todayKey)}, and it's tight.`;
 }
@@ -198,11 +195,9 @@ function briefMessage(a: Analysis, events: BriefEvent[], ranked: Ranked[], actio
   const next = fixed[0];
   const top = ranked[0]?.t;
 
-  // Lead with the most important thing: an overdue or urgent task beats the next event.
+  // Lead with the most important thing: an urgent task beats the next event.
   const taskPart = top
-    ? top.dueMs !== null && top.dueMs <= a.nowMs
-      ? `${quote(top.task.title)} is overdue.`
-      : top.task.dueAt
+    ? top.task.dueAt
         ? `${quote(top.task.title)} is ${duePhrase(top.task.dueAt, tz, a.todayKey)}.`
         : `${quote(top.task.title)} is high priority.`
     : null;

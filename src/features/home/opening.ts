@@ -10,7 +10,7 @@ export type OpeningDeadline = {
   title: string;
   /** "task" = a task due date, "event" = a fixed calendar commitment. */
   kind: "task" | "event";
-  /** Days from today in the user's time zone. Negative = overdue. */
+  /** Days from today in the user's time zone. Negative = the date passed. */
   days: number;
   /** Weekday name in the user's time zone, e.g. "Friday". */
   weekday: string;
@@ -27,7 +27,7 @@ export type OpeningInput = {
   isoWeekday: number;
   /** Today's events that haven't ended yet, in order. Times already formatted. */
   remainingToday: (OpeningEvent & { time: string })[];
-  /** Due dates and fixed commitments from overdue through the next ~2 weeks. */
+  /** Due dates and fixed commitments through the next ~2 weeks. */
   deadlines: OpeningDeadline[];
   /** True when the user has no events and no open tasks at all. */
   empty: boolean;
@@ -67,10 +67,8 @@ export function whenPhrase(d: Pick<OpeningDeadline, "days" | "weekday" | "date">
 
 const isStudy = (title: string) => STUDY_RE.test(title);
 
-/** The deadline most worth raising: overdue first, then study items, then high priority, then soonest. */
+/** The deadline most worth raising: study items, then high priority, then soonest. Passed due dates are check-ins, not openers. */
 export function pickFocus(deadlines: OpeningDeadline[]): OpeningDeadline | null {
-  const overdue = deadlines.filter((d) => d.kind === "task" && d.days < 0).sort((a, b) => b.days - a.days);
-  if (overdue.length) return overdue[0];
   // Events only matter here when they need preparation (an exam); a dentist visit doesn't need "time blocked".
   const upcoming = deadlines.filter((d) => d.days >= 0 && d.days <= 13 && (d.kind === "task" || isStudy(d.title)));
   const rank = (d: OpeningDeadline) =>
@@ -118,11 +116,7 @@ export function buildOpening(input: OpeningInput): Opening {
   const starters: Starter[] = [];
   let message: string;
 
-  if (focus && focus.days < 0) {
-    const ago = focus.days === -1 ? "yesterday" : `${-focus.days} days ago`;
-    message = `“${focus.title}” was due ${ago}. Want me to find time, or is it done?`;
-    starters.push({ label: `Reschedule ${focus.title}`, prompt: `Help me find time to finish “${focus.title}”.` });
-  } else if (focus && isStudy(focus.title)) {
+  if (focus && isStudy(focus.title)) {
     message = `${focus.title} is ${whenPhrase(focus)}. Want me to plan study time?`;
     starters.push({
       label: "Plan study time",

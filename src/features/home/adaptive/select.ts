@@ -24,9 +24,12 @@ export const OPEN_TIME_MINUTES = 60;
 export const LEAD_MIN_PRIORITY = 60;
 const MAX_DEADLINES = 4;
 const MAX_COMING_UP = 4;
+const MAX_CHECK_INS = 3;
 
 export const SLOTS: Record<SectionKind, { slot: number; layer: SectionLayer }> = {
   getting_started: { slot: 0, layer: "adaptive" },
+  // "Did you do it?" sits just above Start here: answering it may change what's next.
+  check_in: { slot: 0.5, layer: "adaptive" },
   focus: { slot: 1, layer: "adaptive" },
   deadlines: { slot: 2, layer: "adaptive" },
   workload: { slot: 3, layer: "adaptive" },
@@ -54,10 +57,7 @@ function deadlinePriority(items: DeadlineItem[]): number {
 }
 
 function deadlinesReason(items: DeadlineItem[]): string {
-  const overdue = items.filter((i) => i.overdue).length;
-  const soon = items.length - overdue;
-  const parts = [overdue && `${overdue} overdue`, soon && `${soon} in the next ${NEAR_DAYS} days`].filter(Boolean);
-  return parts.join(", ");
+  return `${items.length} in the next ${NEAR_DAYS} days`;
 }
 
 /** Pick the strongest `max`, then put them back in slot order. Ties go to the earlier slot. */
@@ -88,6 +88,17 @@ export function selectSections(s: HomeSignals): HomeLayout {
 
   const adaptive: HomeSection[] = [];
   const context: HomeSection[] = [];
+
+  if (s.checkIns.length) {
+    adaptive.push(
+      make({
+        kind: "check_in",
+        priority: 75,
+        reason: s.checkIns.length === 1 ? "Quick check" : `${s.checkIns.length} quick checks`,
+        data: { items: s.checkIns.slice(0, MAX_CHECK_INS) },
+      }),
+    );
+  }
 
   if (s.focus) {
     adaptive.push(

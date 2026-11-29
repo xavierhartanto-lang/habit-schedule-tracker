@@ -100,7 +100,8 @@ export function surface(
   recs: readonly Recommendation[],
   input: { settings: AssistantSettings; now: Date; timeZone: string; mode: "home" | "all" },
 ): Recommendation[] {
-  const open = rank(recs.filter((r) => r.status === "open"));
+  // "Overdue" suggestions saved before tasks became "Did you do it?" check-ins never show again.
+  const open = rank(recs.filter((r) => r.status === "open" && r.kind !== "overdue"));
   if (input.mode === "all") return open;
   if (isQuietTime(input.now, input.timeZone, input.settings)) return [];
   const rule = LEVEL_RULES[input.settings.proactivity];

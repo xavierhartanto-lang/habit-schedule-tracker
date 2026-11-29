@@ -59,12 +59,13 @@ describe("buildOpening", () => {
     expect(o.starters[0].prompt).toContain("Chemistry exam");
   });
 
-  it("raises overdue tasks first", () => {
+  it("never opens with a passed due date (Home asks 'Did you do it?' instead)", () => {
     const o = buildOpening({
       ...base,
       deadlines: [d({ title: "Bio quiz", days: 1 }), d({ title: "Lab report", days: -2 })],
     });
-    expect(o.message).toContain("“Lab report” was due 2 days ago");
+    expect(o.message).not.toContain("Lab report");
+    expect(o.message.toLowerCase()).not.toContain("overdue");
   });
 
   it("ignores routine events and far-off low-stakes tasks", () => {

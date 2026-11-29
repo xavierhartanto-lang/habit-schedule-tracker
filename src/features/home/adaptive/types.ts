@@ -46,7 +46,7 @@ export type NowData = {
 export type FocusData = {
   taskId: string;
   title: string;
-  /** The engine's reason: "Due tomorrow", "Overdue since Mon". */
+  /** The engine's reason: "Due tomorrow", "High priority". */
   why: string;
   estimatedMinutes: number | null;
   areaId: string | null;
@@ -60,11 +60,15 @@ export type FocusData = {
   then: { taskId: string; title: string; why: string }[];
   /** What to do with the time right now. Null when there is no usable window. */
   now: NowData | null;
-  /** Overdue work, or work that won't fit before it's due: offer "I'm behind" (7.5). */
+  /** Work that won't fit before it's due: offer "I'm behind" (7.5). */
   behind?: boolean;
 };
 
 export type DeadlinesData = { items: DeadlineItem[]; more: number };
+
+/** A task whose due date passed: asked "Did you do it?", never called overdue. */
+export type CheckInItem = { taskId: string; title: string; dateKey: string; repeating: boolean; areaId: string | null };
+export type CheckInData = { items: CheckInItem[] };
 
 export type DayLoad = {
   dateKey: string;
@@ -115,6 +119,7 @@ export type GoalsData = {
 export type GettingStartedData = { aiConfigured: boolean };
 
 export type SectionDataMap = {
+  check_in: CheckInData;
   focus: FocusData;
   deadlines: DeadlinesData;
   workload: WorkloadData;

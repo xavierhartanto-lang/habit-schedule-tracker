@@ -44,15 +44,16 @@ function session(t: Task | null, title: string, date: string, start: string, end
 }
 
 describe("I'm behind: catch-up plan", () => {
-  it("plans overdue work first, then what's due this week, when it all fits", () => {
+  it("plans what's due this week; a passed due date is a 'Did you do it?' question, not catch-up work", () => {
     const late = task({ title: "Bio worksheet", dueAt: due("2026-11-17"), estimatedMinutes: 60 });
     const soon = task({ title: "Lab report", dueAt: due("2026-11-20"), estimatedMinutes: 90 });
     const later = task({ title: "Essay", dueAt: due("2026-12-10"), estimatedMinutes: 120 });
     const plan = catchUpPlan(analyze(input({ tasks: [soon, late, later] })));
-    expect(plan.keep.map((k) => k.t.task.title)).toEqual(["Bio worksheet", "Lab report"]);
+    expect(plan.keep.map((k) => k.t.task.title)).toEqual(["Lab report"]);
     expect(plan.leftOut).toEqual([]);
-    expect(plan.behind).toBe(true); // something is overdue
-    expect(plan.summary).toContain("everything overdue or due this week fits");
+    expect(plan.behind).toBe(false);
+    expect(plan.summary).toContain("everything due this week fits");
+    expect(plan.summary.toLowerCase()).not.toContain("overdue");
   });
 
   it("when it can't all fit, lets the least important work wait, never the more important", () => {
@@ -88,8 +89,9 @@ describe("I'm behind: catch-up plan", () => {
   });
 
   it("Home offers 'I'm behind' when the brief says so", () => {
-    const late = task({ title: "Bio worksheet", dueAt: due("2026-11-17"), estimatedMinutes: 60 });
-    const brief = buildBrief(analyze(input({ tasks: [late] })));
+    // More due tomorrow than there's time for.
+    const big = task({ title: "Chem test review", dueAt: due("2026-11-19"), estimatedMinutes: 600, priority: "high" });
+    const brief = buildBrief(analyze(input({ tasks: [big] })));
     expect(brief.behind).toBe(true);
     const state: ProactiveState = {
       settings: { proactivity: "balanced", quietHoursStart: null, quietHoursEnd: null },
