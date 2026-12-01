@@ -1310,8 +1310,12 @@ export function buildPlan(input: BuildInput): BuiltPlan {
         break;
       }
       case "template_save": {
+        const editing = !!spec.id && !!spec.changes?.length;
+        const changed = spec.changes?.join(", ") ?? "";
         ctx.notes.push(
-          spec.templateType === "email_template"
+          editing
+            ? `The change to ${spec.title} (${changed}) is on a card. Nothing changes until they approve it. Say what changes, briefly.`
+            : spec.templateType === "email_template"
             ? `${spec.title} is on a card. Approving it saves the template. It never sends by itself: when they ask, Whitespace fills it from the calendar and shows a card that waits for Send. Say that.`
             : `${spec.title} is on a card. Approving it turns the automation on. After that, Whitespace sends those emails itself. Say that. This approval does not send one now.`,
         );
@@ -1323,14 +1327,16 @@ export function buildPlan(input: BuildInput): BuiltPlan {
           payload: { templateId: spec.id, title: spec.title, templateType: spec.templateType, schedule: spec.schedule, payload: spec.payload },
           display: {
             ...EMPTY_DISPLAY,
-            detail:
-              spec.templateType === "email_template"
+            detail: editing
+              ? `Changes ${changed} · To ${spec.payload.to}`
+              : spec.templateType === "email_template"
                 ? `Template · To ${spec.payload.to}`
                 : spec.templateType === "conditional_trigger"
                   ? `When an event contains “${spec.payload.match}”`
                   : "Every week",
-            reason:
-              spec.templateType === "email_template"
+            reason: editing
+              ? "Nothing changes until you approve this."
+              : spec.templateType === "email_template"
                 ? "Saved for later. It never sends by itself. Each use waits for Send."
                 : "After you approve this, matching emails send on their own.",
             editable: false,

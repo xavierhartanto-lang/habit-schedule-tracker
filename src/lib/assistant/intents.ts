@@ -61,6 +61,7 @@ const CADENCES = ["daily", "weekly", "specific_days"] as const;
 const FACT_CATEGORIES = ["activity", "interest", "routine", "working_time", "preference"] as const;
 const SCOPES = ["one", "all"] as const;
 const TEMPLATE_KINDS = ["recurring", "conditional", "template"] as const;
+const RECIPIENT_CHANGES = ["add", "remove", "replace"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 export type Recurrence = (typeof RECURRENCES)[number];
@@ -130,6 +131,8 @@ const WireIntent = z.object({
   email_body: z.string().nullish().describe("send_email: the full plain-text email, using only facts the user stated or that are already known. Null if they didn't say what it should say."),
   template_kind: z.enum(TEMPLATE_KINDS).nullable().describe("save_template: recurring = every week, conditional = when an event is booked, template = a saved email used only when asked in chat. Null otherwise."),
   template_match: z.string().nullish().describe("save_template conditional: words the event title must contain, such as tutoring."),
+  email_subject: z.string().nullish().describe("save_template: the subject line, only if the user stated one."),
+  recipients_change: z.enum(RECIPIENT_CHANGES).nullish().describe("save_template edit: add = put email_to on the list, remove = take email_to off, replace = email_to is the whole new list."),
   template_values: z.array(z.string()).nullish().describe('send_email from a template: "name=value" for each placeholder value the user stated in this message, e.g. "grade=7". Never a guess.'),
 });
 
@@ -215,6 +218,8 @@ const ApiIntent = z.object({
   email_body: apiText("send_email: the full plain-text email. Only facts the user stated or that are already known. Empty if they did not say what it should say."),
   template_kind: apiEnum(TEMPLATE_KINDS).describe('save_template: "recurring" every week, "conditional" when an event is booked, "template" a saved email used only when asked in chat. "none" otherwise.'),
   template_match: apiText("save_template conditional: words the event title must contain, such as tutoring."),
+  email_subject: apiText("save_template: the subject line, only if the user stated one."),
+  recipients_change: apiEnum(RECIPIENT_CHANGES).describe('save_template edit: "add" puts email_to on the list, "remove" takes email_to off it, "replace" makes email_to the whole new list. "none" when not changing who it goes to.'),
   template_values: z
     .array(z.string())
     .describe('send_email from a template: "name=value" for each placeholder value the user stated in this message ("grade=7", "materials=worksheet 4"). Empty if they stated none. Never a guess.'),
@@ -325,6 +330,10 @@ export type Intent = {
   templateKind: "recurring" | "conditional" | "template" | null;
   /** save_template conditional: words the event title must contain. */
   templateMatch: string | null;
+  /** save_template: the subject line the user stated. */
+  emailSubject: string | null;
+  /** save_template edit: how email_to changes the saved list. */
+  recipientsChange: (typeof RECIPIENT_CHANGES)[number] | null;
   /** send_email from a template: placeholder values the user stated, already checked against their words. */
   templateValues: Record<string, string>;
 };
@@ -428,6 +437,8 @@ export function toIntent(raw: WireIntentT): Intent {
     emailBody: emailText(raw.email_body),
     templateKind: raw.template_kind ?? null,
     templateMatch: clean(raw.template_match, 200),
+    emailSubject: clean(raw.email_subject, 200),
+    recipientsChange: raw.recipients_change ?? null,
     templateValues: templateValues(raw.template_values),
   };
 }
@@ -532,6 +543,8 @@ export function mergeIntent(draft: Intent, next: Intent): Intent {
     emailBody: pick(draft.emailBody, next.emailBody),
     templateKind: pick(draft.templateKind, next.templateKind),
     templateMatch: pick(draft.templateMatch, next.templateMatch),
+    emailSubject: pick(draft.emailSubject, next.emailSubject),
+    recipientsChange: pick(draft.recipientsChange, next.recipientsChange),
     templateValues: { ...draft.templateValues, ...next.templateValues },
   };
 }

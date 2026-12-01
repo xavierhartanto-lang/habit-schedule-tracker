@@ -108,6 +108,8 @@ export function wire(overrides: Partial<WireIntent> & Pick<WireIntent, "type" | 
     email_body: null,
     template_kind: null,
     template_match: null,
+    email_subject: null,
+    recipients_change: null,
     ...overrides,
   };
 }
