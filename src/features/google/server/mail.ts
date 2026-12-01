@@ -4,6 +4,7 @@ import { DataValidationError } from "@/lib/db/client";
 import { getGoogleConnection } from "@/lib/db/google";
 import type { OutgoingEmail } from "@/lib/domain/email";
 import { validateOutgoingEmail } from "@/lib/domain/email";
+import { hasPlaceholder } from "@/lib/domain/templates";
 import { GoogleApiError, GoogleAuthError, GoogleForbiddenError, getGoogleConfig, sendGmailMessage } from "@/lib/google/api";
 import { accessToken } from "./client";
 
@@ -14,6 +15,10 @@ import { accessToken } from "./client";
 export async function sendApprovedEmail(userId: string, raw: { to?: unknown; subject?: unknown; body?: unknown }): Promise<OutgoingEmail> {
   const email = validateOutgoingEmail(raw);
   if (!email.ok) throw new DataValidationError(email.error);
+  // The one path to Gmail. A template blank like "{date}" never goes out, whoever called this.
+  if (hasPlaceholder(email.value)) {
+    throw new DataValidationError("This email still has a {placeholder} in it. Fill it in first. Nothing was sent.");
+  }
   const config = getGoogleConfig();
   if (!config) throw new DataValidationError("Google isn't set up on this server yet. Nothing was sent.");
   const conn = await getGoogleConnection(userId);

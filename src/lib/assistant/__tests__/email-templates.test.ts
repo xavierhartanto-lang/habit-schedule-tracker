@@ -4,7 +4,7 @@ import type { AutomationTemplate } from "@/lib/domain/templates";
 import { assessIntent, type World } from "../assess";
 import { buildPlan, type BuildInput } from "../build-plan";
 import { validatePlannerOutput } from "../intents";
-import { NOW, PREFS, emptyRefs, event, intent, uuid, weekCalendar, wire, world } from "./fixtures";
+import { NOW, PREFS, date, emptyRefs, event, intent, uuid, weekCalendar, wire, world } from "./fixtures";
 
 /** A saved email template the assistant fills from calendar event notes. Sending always waits for Send. */
 
@@ -67,13 +67,21 @@ describe("email templates from chat", () => {
     expect(spec.body).toContain("print fractions packet for Maya (grade 7)");
   });
 
-  it("never invents a value: anything not in the notes stays blank on the card and blocks Send", () => {
-    const spec = ready(worldWith("Student: Maya"));
-    expect(spec.body).toContain("Please print {materials} for Maya (grade {grade})");
-    expect(spec.template?.missing).toEqual(["materials", "grade"]);
-    const item = plan(worldWith("Student: Maya")).items[0];
+  it("never invents a value: anything not in the notes is asked for, not put on a card", () => {
+    const a = assessIntent(ask(), worldWith("Student: Maya"));
+    expect(a.status).toBe("needs");
+    if (a.status === "needs") {
+      expect(a.clarify.question).toContain("{materials} and {grade}");
+      expect(a.clarify.question).toContain("Math Tutoring");
+    }
+  });
+
+  it("the answer to that question fills the blanks and stages the card", () => {
+    const spec = ready(worldWith("Student: Maya"), ask({ template_values: ["materials=ruler", "grade=7"] }));
+    expect(spec.body).toContain("Please print ruler for Maya (grade 7)");
+    expect(spec.template?.missing).toEqual([]);
+    const item = plan(worldWith("Student: Maya"), ask({ template_values: ["materials=ruler", "grade=7"] })).items[0];
     expect(item).toMatchObject({ action: "send_email", autoApply: false });
-    expect(item.display.reason).toContain("Fill in {materials}, {grade} first.");
   });
 
   it("uses values the user typed, but only ones that are really in their message", () => {
@@ -93,9 +101,10 @@ describe("email templates from chat", () => {
       { userText: "email the office about tutoring, she's in grade 7", drafts: [] },
     );
     expect(out.intents[0].templateValues).toEqual({ grade: "7" });
-    const spec = ready(worldWith("Student: Maya"), out.intents[0]);
-    expect(spec.body).toContain("for Maya (grade 7)");
-    expect(spec.template?.missing).toEqual(["materials"]);
+    const a = assessIntent(out.intents[0], worldWith("Student: Maya"));
+    expect(a.status).toBe("needs");
+    if (a.status === "needs") expect(a.clarify.question).toContain("{materials}");
+    expect(a.status === "needs" && a.clarify.question).not.toContain("{grade}");
   });
 
   it("finds the template from the event words when it isn't named, and leaves the user's own email alone", () => {
@@ -113,10 +122,43 @@ describe("email templates from chat", () => {
     expect(a.status).toBe("needs");
   });
 
-  it("with no matching event, still stages a card with every blank showing", () => {
+  it("with no matching event, asks for every blank instead of staging a card", () => {
     const w: World = { ...world(emptyRefs()), nowTime: "16:00", templates: [OFFICE] };
-    const spec = ready(w);
-    expect(spec.template).toMatchObject({ event: null });
-    expect(spec.template?.missing).toEqual(["student_name", "materials", "grade", "event_title", "date", "time"]);
+    const a = assessIntent(ask(), w);
+    expect(a.status).toBe("needs");
+    if (a.status === "needs") expect(a.clarify.question).toContain("I couldn't find an event like “Office print request”");
+  });
+
+  it("finds the event by a similar name when the template has no match words", () => {
+    const team: AutomationTemplate = {
+      ...OFFICE,
+      id: uuid(),
+      title: "Science Bowl Meeting Reminder",
+      payload: { to: "a@x.com, b@y.com", subject: "Science Bowl", body: "Practice is on {date} at {time}.", match: null },
+    };
+    const refs = emptyRefs();
+    refs.events.set("e1", event({ title: "Science class", date: "2026-11-19", start: "09:00", end: "10:00" }));
+    refs.events.set("e2", event({ title: "Science Bowl practice", date: "2026-11-22", start: "14:00", end: "16:00" }));
+    const w: World = { ...world(refs), nowTime: "16:00", templates: [team] };
+    const spec = ready(w, ask({ target_name: "Science Bowl Meeting Reminder" }));
+    expect(spec.to).toBe("a@x.com, b@y.com");
+    expect(spec.body).toBe("Practice is on Sunday, Nov 22 at 2:00 PM.");
+  });
+
+  it("uses a day the user named when no event has it", () => {
+    const team: AutomationTemplate = {
+      ...OFFICE,
+      id: uuid(),
+      title: "Debate reminder",
+      payload: { to: "a@x.com", subject: "Debate", body: "See you {date}.", match: null },
+    };
+    const w: World = { ...world(emptyRefs()), nowTime: "16:00", templates: [team] };
+    const spec = ready(w, ask({ target_name: "Debate reminder", date: date({ iso_date: "2026-12-06" }) }));
+    expect(spec.body).toBe("See you Sunday, Dec 6.");
+  });
+
+  it("treats {Date} like {date}", () => {
+    const w: World = { ...world(emptyRefs()), nowTime: "16:00", templates: [{ ...OFFICE, payload: { ...OFFICE.payload, body: "On {Date}." } }] };
+    expect(assessIntent(ask(), w).status).toBe("needs");
   });
 });

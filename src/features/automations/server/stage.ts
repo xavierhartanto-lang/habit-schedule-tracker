@@ -14,6 +14,7 @@ import {
   dueOccurrenceKey,
   eventMatches,
   extractNoteValues,
+  hasPlaceholder,
   templateVariables,
   unfilledVariables,
   type AutomationReport,
@@ -45,8 +46,8 @@ async function sendDraft(userId: string, template: AutomationTemplate, occurrenc
   if (!claimed) return NONE;
   // Never send a literal {placeholder}. Claimed first, so this shows once instead of every visit.
   const blanks = unfilledVariables(email);
-  if (blanks.length) {
-    const list = blanks.map((n) => `{${n}}`).join(", ");
+  if (blanks.length || hasPlaceholder(email)) {
+    const list = blanks.length ? blanks.map((n) => `{${n}}`).join(", ") : "A {placeholder}";
     return { sent: [], errors: [`${template.title} wasn't sent: ${list} had nothing to fill it.`] };
   }
   try {

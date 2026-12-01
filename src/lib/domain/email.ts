@@ -4,6 +4,12 @@
  */
 
 const ADDRESS = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const ONE_ADDRESS = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
+
+/** Most recipients one email may go to. */
+export const MAX_RECIPIENTS = 50;
+/** Longest stored recipient list, as "a@x.com, b@y.com". */
+export const MAX_TO_LENGTH = 2000;
 
 export type OutgoingEmail = { to: string; subject: string; body: string };
 
@@ -14,6 +20,35 @@ export function cleanEmail(value: string | null | undefined): string | null {
   if (!found || found.length !== 1) return null;
   const address = found[0].toLowerCase();
   return address.length <= 254 ? address : null;
+}
+
+/**
+ * One or more addresses separated by commas, semicolons, spaces or new lines
+ * (each may be written "Name <address>"), cleaned to "a@x.com, b@y.com". Null when any part isn't an address, so a typo is
+ * caught instead of silently dropped. Duplicates are removed.
+ */
+export function cleanEmailList(value: string | null | undefined): string | null {
+  if (!value) return null;
+  // "Coach <coach@school.edu>" keeps only the address; otherwise every word must be one.
+  const parts = value.split(/[,;\n]+/).flatMap((segment) => {
+    const named = segment.match(/<([^<>]+)>/);
+    return named ? [named[1].trim()] : segment.trim().split(/\s+/);
+  }).filter(Boolean);
+  if (!parts.length || parts.length > MAX_RECIPIENTS * 2) return null;
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part.length > 254 || !ONE_ADDRESS.test(part)) return null;
+    const address = part.toLowerCase();
+    if (!out.includes(address)) out.push(address);
+  }
+  if (out.length > MAX_RECIPIENTS) return null;
+  const joined = out.join(", ");
+  return joined.length <= MAX_TO_LENGTH ? joined : null;
+}
+
+/** The addresses in a cleaned list. */
+export function recipients(to: string): string[] {
+  return to.split(/,\s*/).filter(Boolean);
 }
 
 function oneLine(value: string, max: number): string {
@@ -31,8 +66,13 @@ export function emailSubject(title: string | null | undefined, body: string): st
 export function validateOutgoingEmail(raw: { to?: unknown; subject?: unknown; body?: unknown }):
   | { ok: true; value: OutgoingEmail }
   | { ok: false; error: string } {
-  const to = typeof raw.to === "string" ? cleanEmail(raw.to) : null;
-  if (!to) return { ok: false, error: "Use one email address." };
+  const to = typeof raw.to === "string" ? cleanEmailList(raw.to) : null;
+  if (!to) {
+    return {
+      ok: false,
+      error: `Check the To line. Use full email addresses separated by commas, up to ${MAX_RECIPIENTS}.`,
+    };
+  }
   const subject = typeof raw.subject === "string" ? oneLine(raw.subject, 200) : "";
   if (!subject) return { ok: false, error: "The email needs a subject." };
   const body = typeof raw.body === "string" ? raw.body.replace(/\r\n/g, "\n").trim() : "";

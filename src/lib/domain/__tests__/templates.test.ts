@@ -131,3 +131,30 @@ describe("automations vs templates", () => {
     expect(validateTemplate({ title: "From chat", templateType: "email_template", schedule: { kind: "manual" }, payload }).ok).toBe(true);
   });
 });
+
+describe("recipients and placeholder safety", () => {
+  it("accepts several addresses and rejects a typo instead of dropping it", async () => {
+    const { cleanEmailList, validateOutgoingEmail } = await import("../email");
+    expect(cleanEmailList("A@x.com, b@y.com; c@z.org\nd@w.io")).toBe("a@x.com, b@y.com, c@z.org, d@w.io");
+    expect(cleanEmailList("Coach <coach@school.edu>, b@y.com")).toBe("coach@school.edu, b@y.com");
+    expect(cleanEmailList("a@x.com, a@x.com")).toBe("a@x.com");
+    expect(cleanEmailList("a@x.com, Vedaant.s")).toBeNull();
+    expect(validateOutgoingEmail({ to: "a@x.com, b@y.com", subject: "Hi", body: "Hello" }).ok).toBe(true);
+  });
+
+  it("flags any leftover placeholder, in any case or spacing", async () => {
+    const { hasPlaceholder, unfilledVariables } = await import("../templates");
+    expect(hasPlaceholder({ subject: "Hi", body: "On {date}." })).toBe(true);
+    expect(hasPlaceholder({ subject: "Hi", body: "On { Date }." })).toBe(true);
+    expect(hasPlaceholder({ subject: "{Topics}", body: "ok" })).toBe(true);
+    expect(hasPlaceholder({ subject: "Hi", body: "See you Sunday, Dec 7." })).toBe(false);
+    expect(unfilledVariables({ subject: "{Topics}", body: "{date}" })).toEqual(["topics", "date"]);
+  });
+
+  it("matches templates to events by a similar name", async () => {
+    const { titleSimilarity } = await import("../templates");
+    expect(titleSimilarity("Science Bowl Meeting Reminder", "Science Bowl practice")).toBe(2);
+    expect(titleSimilarity("Science Bowl Meeting Reminder", "Science class")).toBe(0);
+    expect(titleSimilarity("Tutoring reminder", "Math Tutoring")).toBe(1);
+  });
+});

@@ -7,7 +7,7 @@
  */
 
 import { addDaysToKey, dateKeyInZone, isoWeekdayOfKey, timeKeyInZone } from "@/lib/scheduling/zoned";
-import { validateOutgoingEmail, type OutgoingEmail } from "./email";
+import { MAX_TO_LENGTH, recipients, validateOutgoingEmail, type OutgoingEmail } from "./email";
 import type { Weekday } from "./types";
 import { WEEKDAYS } from "./types";
 
@@ -56,8 +56,8 @@ export const WEEKDAY_LABEL: Record<Weekday, string> = {
 /** Placeholder name → value. Any `{snake_case}` name may be used; a missing or blank value stays as `{name}`. */
 export type TemplateVars = Record<string, string | null | undefined>;
 
-/** `{student_name}`, `{grade}`, `{materials}`, or any custom lower-case name. */
-const VAR_RE = /\{([a-z][a-z0-9_]{0,39})\}/g;
+/** `{student_name}`, `{grade}`, `{materials}`, or any custom name. `{Date}` counts as `{date}`. */
+const VAR_RE = /\{([A-Za-z][A-Za-z0-9_]{0,39})\}/g;
 
 function oneLine(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -90,7 +90,8 @@ export function eventMatches(match: string | null | undefined, eventTitle: strin
 
 /** Fills known placeholders. Anything unknown is left as `{name}` so the user can edit it. */
 export function fillTemplate(text: string, vars: TemplateVars): string {
-  return text.replace(VAR_RE, (token, key: string) => {
+  return text.replace(VAR_RE, (token, raw: string) => {
+    const key = raw.toLowerCase();
     const value = Object.hasOwn(vars, key) ? vars[key]?.trim() : undefined;
     return value ? value : token;
   });
@@ -100,7 +101,10 @@ export function fillTemplate(text: string, vars: TemplateVars): string {
 export function templateVariables(...texts: string[]): string[] {
   const names: string[] = [];
   for (const text of texts) {
-    for (const m of text.matchAll(VAR_RE)) if (!names.includes(m[1])) names.push(m[1]);
+    for (const m of text.matchAll(VAR_RE)) {
+      const name = m[1].toLowerCase();
+      if (!names.includes(name)) names.push(name);
+    }
   }
   return names;
 }
@@ -108,6 +112,38 @@ export function templateVariables(...texts: string[]): string[] {
 /** Placeholders still unfilled in a draft. An email with any of these is not sent from a card. */
 export function unfilledVariables(email: { to?: string; subject: string; body: string }): string[] {
   return templateVariables(email.to ?? "", email.subject, email.body);
+}
+
+/** Anything that still looks like a placeholder: `{date}`, `{ Date }`, `{{name}}`, `{student name}`. Last check before Gmail. */
+const LOOSE_PLACEHOLDER_RE = /\{\s*[A-Za-z][A-Za-z0-9_ .-]{0,40}\s*\}/;
+
+export function hasPlaceholder(email: { to?: string; subject: string; body: string }): boolean {
+  return [email.to ?? "", email.subject, email.body].some((text) => LOOSE_PLACEHOLDER_RE.test(text));
+}
+
+/** Words that say what kind of email it is, not which event it is about. */
+const GENERIC_WORDS = new Set([
+  "the", "a", "an", "and", "or", "for", "of", "to", "my", "our", "on", "at", "in", "with", "about",
+  "email", "emails", "mail", "template", "reminder", "reminders", "remind", "notice", "notification", "update",
+  "request", "message", "note", "meeting", "meetings", "weekly", "daily", "event", "session", "sessions", "invite",
+]);
+
+function distinctiveWords(text: string): string[] {
+  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+  return [...new Set(words.filter((w) => w.length >= 2 && !GENERIC_WORDS.has(w)))];
+}
+
+/**
+ * How well an event title fits a template's name: the number of its distinctive
+ * words the event shares. "Science Bowl Meeting Reminder" fits "Science Bowl
+ * practice" (2) but not "Science class" (1 of 2 is not enough). 0 = no fit.
+ */
+export function titleSimilarity(templateTitle: string, eventTitle: string): number {
+  const want = distinctiveWords(templateTitle);
+  if (!want.length) return 0;
+  const have = new Set(distinctiveWords(eventTitle));
+  const shared = want.filter((w) => have.has(w) || (w.endsWith("s") && have.has(w.slice(0, -1))) || have.has(`${w}s`)).length;
+  return shared >= Math.min(2, want.length) ? shared : 0;
 }
 
 /** Note labels that mean the same thing as a common placeholder. */
@@ -171,7 +207,7 @@ export function readSchedule(value: unknown): ScheduleRule | null {
 export function readPayload(value: unknown): TemplatePayload | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
-  const to = oneLine(raw.to, 254);
+  const to = oneLine(raw.to, MAX_TO_LENGTH);
   const subject = oneLine(raw.subject, 200);
   const body = typeof raw.body === "string" ? raw.body.replace(/\r\n/g, "\n").trim().slice(0, 4000) : "";
   if (!to || !subject || !body) return null;
@@ -226,18 +262,25 @@ export function draftForTemplate(template: TemplateInput, vars: TemplateVars): O
   return filled.ok ? filled.value : null;
 }
 
+/** "a@x.com" or "a@x.com and 3 others". */
+function toLabel(to: string): string {
+  const list = recipients(to);
+  if (list.length <= 2) return list.join(" and ");
+  return `${list[0]} and ${list.length - 1} others`;
+}
+
 export function templateSummary(template: Pick<AutomationTemplate, "templateType" | "schedule" | "payload">): string {
   if (template.templateType === "email_template") {
     const forEvents = template.payload.match ? ` for “${template.payload.match}” events` : "";
-    return `Template${forEvents}, used from chat · To ${template.payload.to}`;
+    return `Template${forEvents}, used from chat · To ${toLabel(template.payload.to)}`;
   }
   if (template.templateType === "conditional_trigger") {
-    return `When an event contains “${template.payload.match}” · To ${template.payload.to}`;
+    return `When an event contains “${template.payload.match}” · To ${toLabel(template.payload.to)}`;
   }
   if (template.schedule.kind === "weekly") {
-    return `Every ${WEEKDAY_LABEL[template.schedule.weekday]} at ${template.schedule.time} · To ${template.payload.to}`;
+    return `Every ${WEEKDAY_LABEL[template.schedule.weekday]} at ${template.schedule.time} · To ${toLabel(template.payload.to)}`;
   }
-  return `To ${template.payload.to}`;
+  return `To ${toLabel(template.payload.to)}`;
 }
 
 /**
