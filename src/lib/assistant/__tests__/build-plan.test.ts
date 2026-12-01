@@ -207,7 +207,8 @@ describe("auto-apply rules", () => {
     });
     expect(plan.items[0].display.detail).toBe("To coach@school.edu");
     expect(toOp({ id: uuid(), action: "send_email", payload: plan.items[0].payload })).toEqual({ ok: false, error: "Email is sent by the app." });
-    expect(parsePayload("send_email", { to: "two@a.com and two@b.com", subject: "Hi", body: "Hello" }).ok).toBe(false);
+    expect(parsePayload("send_email", { to: "two@a.com and two@b.com", subject: "Hi", body: "Hello" }).ok).toBe(true);
+    expect(parsePayload("send_email", { to: "two@a.com, two@", subject: "Hi", body: "Hello" }).ok).toBe(false);
     expect(parsePayload("send_email", plan.items[0].payload).ok).toBe(true);
   });
 

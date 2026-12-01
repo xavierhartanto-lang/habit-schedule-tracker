@@ -1,5 +1,5 @@
 import { looksLikeTaskTitle, normalizeText } from "@/lib/ai/extraction";
-import { cleanEmailList, emailSubject, validateOutgoingEmail } from "@/lib/domain/email";
+import { cleanEmailList, emailSubject, recipients, validateOutgoingEmail } from "@/lib/domain/email";
 import {
   eventMatches,
   eventTemplateVars,
@@ -9,6 +9,7 @@ import {
   unfilledVariables,
   validateTemplate,
   type AutomationTemplate,
+  type ScheduleRule,
   type TemplateInput,
 } from "@/lib/domain/templates";
 import { isGoogleEvent } from "@/lib/domain/google";
@@ -209,7 +210,8 @@ export type ActionSpec =
       /** Set when a saved email template was filled. `missing` = placeholders still blank. */
       template?: { title: string; event: string | null; missing: string[] };
     }
-  | ({ kind: "template_save"; id: string | null } & TemplateInput)
+  /** `changes` is set when editing a saved one: what this card changes, in words. */
+  | ({ kind: "template_save"; id: string | null; changes?: string[] } & TemplateInput)
   | { kind: "template_cancel"; id: string; title: string };
 
 export type Assessment =
@@ -1230,18 +1232,20 @@ function eventForTemplate(intent: Intent, world: World, template: AutomationTemp
   const day = resolveDateRef(intent.date, world.todayKey, world.weekStartsOn);
   const named = intent.targetRef ? world.refs.events.get(intent.targetRef) ?? world.refs.blocks.get(intent.targetRef) ?? null : null;
   const all = [...world.refs.events.values()];
+  const from = day ? startOfDayInZone(day, world.timeZone) : now;
+  const to = new Date(from.getTime() + (day ? 1 : 60) * 86_400_000);
+  const upcoming = (e: Commitment) => expandEvent(e, from, to, world.timeZone).some((occ) => day || occ.end.getTime() >= now.getTime());
   let candidates: Commitment[] = named ? [named] : [];
   if (!candidates.length && template.payload.match) candidates = all.filter((e) => eventMatches(template.payload.match, e.title));
   if (!candidates.length && intent.targetName) candidates = matchEvents(all, intent.targetName);
-  // A similar name: "Science Bowl Meeting Reminder" finds "Science Bowl practice". Best fit only.
-  if (!candidates.length) {
-    const scored = all.map((e) => ({ e, score: titleSimilarity(template.title, e.title) })).filter((x) => x.score > 0);
+  // No match words: a similar name. "Science Bowl Meeting Reminder" finds "Science Bowl practice".
+  // Only events with an upcoming date are scored, so last week's doesn't win.
+  if (!candidates.length && !template.payload.match) {
+    const scored = all.filter(upcoming).map((e) => ({ e, score: titleSimilarity(template.title, e.title) })).filter((x) => x.score > 0);
     const top = Math.max(0, ...scored.map((x) => x.score));
     candidates = scored.filter((x) => x.score === top).map((x) => x.e);
   }
   if (!candidates.length) return null;
-  const from = day ? startOfDayInZone(day, world.timeZone) : now;
-  const to = new Date(from.getTime() + (day ? 1 : 60) * 86_400_000);
   let best: { event: Commitment; startsAt: string | null } | null = null;
   let bestAt = Infinity;
   for (const event of candidates) {
@@ -1271,7 +1275,8 @@ function assessTemplateEmail(intent: Intent, world: World, template: AutomationT
   const said: Record<string, string> = {};
   if (day && !fromEvent.date) said.date = longDate(day);
   if (intent.startTime && !fromEvent.time) said.time = clockLabel(intent.startTime);
-  const vars = { ...fromEvent, ...said, ...(intent.templateValues ?? {}) };
+  // A day they named is written out in full ("Sunday, Dec 7"), even if they also typed "date=sunday".
+  const vars = { ...fromEvent, ...(intent.templateValues ?? {}), ...said };
   const subject = fillTemplate(template.payload.subject, vars);
   const body = fillTemplate(template.payload.body, vars);
   const draft = validateOutgoingEmail({ to, subject, body });
@@ -1317,6 +1322,16 @@ function findTemplates(templates: AutomationTemplate[], name: string | null): Au
 }
 
 function assessTemplate(intent: Intent, world: World): Assessment {
+  // An edit names a saved one, or reuses its exact name. Only the fields they mention change.
+  const saved = world.templates ?? [];
+  if (intent.targetName) {
+    const found = findTemplates(saved, intent.targetName);
+    if (!found.length) return needs(intent, "target", intent.targetName, "I can't find that automation or template.");
+    if (found.length > 1) return needs(intent, "target", "Automation", "Which one?", found.map((t) => t.title));
+    return assessTemplateEdit(intent, found[0]);
+  }
+  const sameName = intent.title ? saved.filter((t) => normalizeText(t.title) === normalizeText(intent.title ?? "")) : [];
+  if (sameName.length === 1) return assessTemplateEdit(intent, sameName[0]);
   const about = intent.title ?? "Automation";
   if (!intent.title) return needs(intent, "other", "Automation", "What should this automation be called?");
   if (!intent.templateKind) return needs(intent, "recurrence", intent.title, "Should this go out every week, when an event is booked, or only when you ask for it?");
@@ -1342,17 +1357,67 @@ function assessTemplate(intent: Intent, world: World): Assessment {
     title: intent.title,
     templateType: intent.templateKind === "recurring" ? "recurring_automation" : intent.templateKind === "template" ? "email_template" : "conditional_trigger",
     schedule: schedule ?? { kind: "event" },
-    payload: { to, subject: intent.title, body, match },
+    payload: { to, subject: intent.emailSubject ?? intent.title, body, match },
   });
   if (!checked.ok) return needs(intent, "message", about, checked.error);
-  let id: string | null = null;
-  if (intent.targetName) {
-    const found = findTemplates(world.templates ?? [], intent.targetName);
-    if (!found.length) return needs(intent, "target", intent.targetName, "I can't find that automation.");
-    if (found.length > 1) return needs(intent, "target", "Automation", "Which automation?", found.map((t) => t.title));
-    id = found[0].id;
+  return { status: "ready", intent, spec: { kind: "template_save", id: null, ...checked.value } };
+}
+
+const KIND_TO_TYPE = { recurring: "recurring_automation", conditional: "conditional_trigger", template: "email_template" } as const;
+
+/** Who a saved email goes to after this edit. A string is a question to ask instead. */
+function editedRecipients(intent: Intent, current: string): { to: string } | { ask: string } {
+  if (!intent.emailTo) return { to: current };
+  const list = recipients(current);
+  const given = recipients(intent.emailTo);
+  const mode = intent.recipientsChange ?? "replace";
+  if (mode === "add") return { to: [...list, ...given.filter((a) => !list.includes(a))].join(", ") };
+  if (mode === "remove") {
+    const missing = given.filter((a) => !list.includes(a));
+    if (missing.length === given.length) return { ask: `${given.join(", ")} ${given.length === 1 ? "isn't" : "aren't"} on that list. Who should I take off?` };
+    const left = list.filter((a) => !given.includes(a));
+    if (!left.length) return { ask: "That would leave nobody to send it to. Who should it go to instead?" };
+    return { to: left.join(", ") };
   }
-  return { status: "ready", intent, spec: { kind: "template_save", id, ...checked.value } };
+  return { to: given.join(", ") };
+}
+
+/**
+ * Changes a saved automation or template. Starts from what is saved and changes
+ * only what the user mentioned, then shows a card. Nothing changes until approved.
+ */
+function assessTemplateEdit(intent: Intent, existing: AutomationTemplate): Assessment {
+  const about = existing.title;
+  const templateType = intent.templateKind ? KIND_TO_TYPE[intent.templateKind] : existing.templateType;
+  const recipientsAfter = editedRecipients(intent, existing.payload.to);
+  if ("ask" in recipientsAfter) return needs(intent, "recipient", about, recipientsAfter.ask);
+  const subject = intent.emailSubject ?? existing.payload.subject;
+  const body = intent.emailBody?.trim() || existing.payload.body;
+  const match = templateType === "recurring_automation" ? null : (intent.templateMatch ?? existing.payload.match);
+  let schedule: ScheduleRule;
+  if (templateType === "recurring_automation") {
+    const before = existing.schedule.kind === "weekly" ? existing.schedule : null;
+    const weekday = intent.days[0] ?? intent.date?.weekday ?? before?.weekday ?? null;
+    const time = intent.startTime ?? before?.time ?? null;
+    if (!weekday) return needs(intent, "days", about, "Which day should it go out?");
+    if (!time) return needs(intent, "time", about, "What time should it go out?");
+    schedule = { kind: "weekly", weekday, time };
+  } else {
+    schedule = templateType === "email_template" ? { kind: "manual" } : { kind: "event" };
+  }
+  if (templateType === "conditional_trigger" && !match) return needs(intent, "target", about, "Which event should this watch? For example, tutoring.");
+  const checked = validateTemplate({ title: existing.title, templateType, schedule, payload: { to: recipientsAfter.to, subject, body, match } });
+  if (!checked.ok) return needs(intent, "message", about, checked.error);
+  const next = checked.value;
+  const changes: string[] = [];
+  if (next.templateType !== existing.templateType) changes.push("type");
+  if (next.payload.to !== existing.payload.to) changes.push("recipients");
+  if (next.payload.subject !== existing.payload.subject) changes.push("subject");
+  if (next.payload.body !== existing.payload.body) changes.push("message");
+  if ((next.payload.match ?? "") !== (existing.payload.match ?? "")) changes.push("which events");
+  if (JSON.stringify(next.schedule) !== JSON.stringify(existing.schedule)) changes.push("schedule");
+  if (!changes.length) return needs(intent, "other", about, `What should I change in “${existing.title}”?`);
+  return { status: "ready", intent, spec: { kind: "template_save", id: existing.id, changes, ...next } };
 }
 
 /** Events whose title matches: exact first, else containment, else shared words. */

@@ -139,6 +139,12 @@ describe("recipients and placeholder safety", () => {
     expect(cleanEmailList("Coach <coach@school.edu>, b@y.com")).toBe("coach@school.edu, b@y.com");
     expect(cleanEmailList("a@x.com, a@x.com")).toBe("a@x.com");
     expect(cleanEmailList("a@x.com, Vedaant.s")).toBeNull();
+    expect(cleanEmailList("coach@school.edu.")).toBe("coach@school.edu");
+    expect(cleanEmailList("coach@school.edu (my coach)")).toBe("coach@school.edu");
+    expect(cleanEmailList("a@x.com and b@y.com")).toBe("a@x.com, b@y.com");
+    expect(cleanEmailList("Smith, John <j@x.com>")).toBe("j@x.com");
+    expect(cleanEmailList("a@x.com, bob@")).toBeNull();
+    expect(cleanEmailList("just words")).toBeNull();
     expect(validateOutgoingEmail({ to: "a@x.com, b@y.com", subject: "Hi", body: "Hello" }).ok).toBe(true);
   });
 
@@ -148,6 +154,7 @@ describe("recipients and placeholder safety", () => {
     expect(hasPlaceholder({ subject: "Hi", body: "On { Date }." })).toBe(true);
     expect(hasPlaceholder({ subject: "{Topics}", body: "ok" })).toBe(true);
     expect(hasPlaceholder({ subject: "Hi", body: "See you Sunday, Dec 7." })).toBe(false);
+    expect(hasPlaceholder({ subject: "Hi", body: "See {see attached} and for (...) { return x }" })).toBe(false);
     expect(unfilledVariables({ subject: "{Topics}", body: "{date}" })).toEqual(["topics", "date"]);
   });
 
@@ -156,5 +163,12 @@ describe("recipients and placeholder safety", () => {
     expect(titleSimilarity("Science Bowl Meeting Reminder", "Science Bowl practice")).toBe(2);
     expect(titleSimilarity("Science Bowl Meeting Reminder", "Science class")).toBe(0);
     expect(titleSimilarity("Tutoring reminder", "Math Tutoring")).toBe(1);
+  });
+
+  it("won't save a template with a placeholder written with spaces", () => {
+    const base = { title: "T", templateType: "email_template" as const, schedule: { kind: "manual" as const } };
+    const bad = validateTemplate({ ...base, payload: { to: "a@x.com", subject: "Hi", body: "For {student name}.", match: null } });
+    expect(bad).toEqual({ ok: false, error: "Write {student name} as {student_name}, with no spaces, so Whitespace can fill it." });
+    expect(validateTemplate({ ...base, payload: { to: "a@x.com", subject: "Hi", body: "For {student_name}.", match: null } }).ok).toBe(true);
   });
 });

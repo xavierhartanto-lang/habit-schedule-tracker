@@ -114,8 +114,13 @@ export function unfilledVariables(email: { to?: string; subject: string; body: s
   return templateVariables(email.to ?? "", email.subject, email.body);
 }
 
-/** Anything that still looks like a placeholder: `{date}`, `{ Date }`, `{{name}}`, `{student name}`. Last check before Gmail. */
-const LOOSE_PLACEHOLDER_RE = /\{\s*[A-Za-z][A-Za-z0-9_ .-]{0,40}\s*\}/;
+/**
+ * A one-word name in braces: `{date}`, `{ Date }`, `{{name}}`, `{student_name}`. Last check before Gmail.
+ * Ordinary brace text with several words or code, like `{see attached}` or `{ return x }`, is not one.
+ */
+const LOOSE_PLACEHOLDER_RE = /\{\s*[A-Za-z][A-Za-z0-9_]{0,39}\s*\}/;
+/** Brace text in a saved template that looks meant as a placeholder but isn't one: `{student name}`, `{ date }`. */
+const BROKEN_PLACEHOLDER_RE = /\{\s+[A-Za-z][A-Za-z0-9_]{0,39}\s*\}|\{[A-Za-z][A-Za-z0-9_]{0,39}\s+\}|\{[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*){1,2}\}/;
 
 export function hasPlaceholder(email: { to?: string; subject: string; body: string }): boolean {
   return [email.to ?? "", email.subject, email.body].some((text) => LOOSE_PLACEHOLDER_RE.test(text));
@@ -229,6 +234,11 @@ export function validateTemplate(input: TemplateInput): { ok: true; value: Templ
   if (!TEMPLATE_TYPES.includes(input.templateType)) return { ok: false, error: "Choose a weekly email, an event email, or a template." };
   const email = validateOutgoingEmail(input.payload);
   if (!email.ok) return email;
+  const broken = [email.value.subject, email.value.body].map((t) => t.match(BROKEN_PLACEHOLDER_RE)?.[0]).find(Boolean);
+  if (broken) {
+    const name = broken.replace(/[{}]/g, "").trim().toLowerCase().replace(/\s+/g, "_");
+    return { ok: false, error: `Write ${broken} as {${name}}, with no spaces, so Whitespace can fill it.` };
+  }
   if (input.templateType === "email_template") {
     const match = oneLine(input.payload.match, 200);
     return { ok: true, value: { title, templateType: input.templateType, schedule: { kind: "manual" }, payload: { ...email.value, match: match || null } } };

@@ -23,25 +23,29 @@ export function cleanEmail(value: string | null | undefined): string | null {
 }
 
 /**
- * One or more addresses separated by commas, semicolons, spaces or new lines
- * (each may be written "Name <address>"), cleaned to "a@x.com, b@y.com". Null when any part isn't an address, so a typo is
- * caught instead of silently dropped. Duplicates are removed.
+ * One or more addresses, cleaned to "a@x.com, b@y.com". Accepts commas,
+ * semicolons, spaces, new lines, "and", "Name <address>", "Smith, John <j@x.com>"
+ * and trailing punctuation. Null when a part is a broken address (has an @ but
+ * isn't valid) or a part names nobody, so a typo is caught instead of dropped.
+ * Duplicates are removed.
  */
 export function cleanEmailList(value: string | null | undefined): string | null {
   if (!value) return null;
-  // "Coach <coach@school.edu>" keeps only the address; otherwise every word must be one.
-  const parts = value.split(/[,;\n]+/).flatMap((segment) => {
-    const named = segment.match(/<([^<>]+)>/);
-    return named ? [named[1].trim()] : segment.trim().split(/\s+/);
-  }).filter(Boolean);
-  if (!parts.length || parts.length > MAX_RECIPIENTS * 2) return null;
+  const segments = value.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
   const out: string[] = [];
-  for (const part of parts) {
-    if (part.length > 254 || !ONE_ADDRESS.test(part)) return null;
-    const address = part.toLowerCase();
-    if (!out.includes(address)) out.push(address);
+  for (let i = 0; i < segments.length; i++) {
+    const found: string[] = [];
+    for (const token of segments[i].split(/\s+/)) {
+      if (!token.includes("@")) continue;
+      const bare = token.replace(/^[<("'\[]+|[>)"'\].:!?]+$/g, "");
+      if (bare.length > 254 || !ONE_ADDRESS.test(bare)) return null;
+      found.push(bare.toLowerCase());
+    }
+    // A part with no address is only allowed as the first half of "Smith, John <j@x.com>".
+    if (!found.length && !segments[i + 1]?.includes("<")) return null;
+    for (const address of found) if (!out.includes(address)) out.push(address);
   }
-  if (out.length > MAX_RECIPIENTS) return null;
+  if (!out.length || out.length > MAX_RECIPIENTS) return null;
   const joined = out.join(", ");
   return joined.length <= MAX_TO_LENGTH ? joined : null;
 }

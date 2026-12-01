@@ -161,4 +161,21 @@ describe("email templates from chat", () => {
     const w: World = { ...world(emptyRefs()), nowTime: "16:00", templates: [{ ...OFFICE, payload: { ...OFFICE.payload, body: "On {Date}." } }] };
     expect(assessIntent(ask(), w).status).toBe("needs");
   });
+
+  it("similar names only count when the template has no match words, and only upcoming events", () => {
+    const team: AutomationTemplate = {
+      ...OFFICE,
+      id: uuid(),
+      title: "Science Bowl reminder",
+      payload: { to: "a@x.com", subject: "Science Bowl", body: "Practice is on {date}.", match: null },
+    };
+    const refs = emptyRefs();
+    refs.events.set("e1", event({ title: "Science Bowl meeting", date: "2026-11-11", start: "14:00", end: "16:00" }));
+    refs.events.set("e2", event({ title: "Science Bowl practice", date: "2026-11-22", start: "14:00", end: "16:00" }));
+    const w: World = { ...world(refs), nowTime: "16:00", templates: [team] };
+    expect(ready(w, ask({ target_name: "Science Bowl reminder" })).body).toBe("Practice is on Sunday, Nov 22.");
+    const withMatch = { ...team, payload: { ...team.payload, match: "tutoring" } };
+    const a = assessIntent(ask({ target_name: "Science Bowl reminder" }), { ...w, templates: [withMatch] });
+    expect(a.status).toBe("needs");
+  });
 });

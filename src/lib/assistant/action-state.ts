@@ -449,6 +449,8 @@ function known(i: Intent): string {
     email_body: i.emailBody ? i.emailBody.slice(0, 240) : null,
     template_kind: i.templateKind,
     template_match: i.templateMatch,
+    email_subject: i.emailSubject,
+    recipients_change: i.recipientsChange,
   })
     .filter(([, v]) => v !== null && v !== undefined)
     .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
