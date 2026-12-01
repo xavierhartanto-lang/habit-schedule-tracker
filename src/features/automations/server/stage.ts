@@ -13,6 +13,9 @@ import {
   draftForTemplate,
   dueOccurrenceKey,
   eventMatches,
+  extractNoteValues,
+  templateVariables,
+  unfilledVariables,
   type AutomationReport,
   type AutomationTemplate,
   type TemplateVars,
@@ -40,6 +43,12 @@ async function sendDraft(userId: string, template: AutomationTemplate, occurrenc
   if (!email) return { sent: [], errors: [`${template.title} isn't a valid email, so it wasn't sent.`] };
   const claimed = await claimTemplateRun(userId, template.id, occurrenceKey);
   if (!claimed) return NONE;
+  // Never send a literal {placeholder}. Claimed first, so this shows once instead of every visit.
+  const blanks = unfilledVariables(email);
+  if (blanks.length) {
+    const list = blanks.map((n) => `{${n}}`).join(", ");
+    return { sent: [], errors: [`${template.title} wasn't sent: ${list} had nothing to fill it.`] };
+  }
   try {
     const sent = await sendApprovedEmail(userId, email);
     return { sent: [`${template.title} to ${sent.to}`], errors: [] };
@@ -115,7 +124,7 @@ export async function stageForBookedEvent(userId: string, event: Commitment): Pr
     const [templates, profile] = await Promise.all([listTemplates(userId), getProfile(userId).catch(() => null)]);
     const timeZone = isValidTimeZone(event.timezone) ? event.timezone : isValidTimeZone(profile?.timezone) ? profile.timezone : "UTC";
     const date = dateKeyInZone(new Date(event.startsAt), timeZone);
-    const vars: TemplateVars = {
+    const base: TemplateVars = {
       student_name: profile?.displayName ?? null,
       grade: profile?.gradeLevel != null ? String(profile.gradeLevel) : null,
       event_title: event.title,
@@ -126,6 +135,10 @@ export async function stageForBookedEvent(userId: string, event: Commitment): Pr
     for (const template of templates) {
       if (!template.active || template.templateType !== "conditional_trigger") continue;
       if (!eventMatches(template.payload.match, event.title)) continue;
+      // "Student: Maya" or "Print: worksheet 4" in the event notes fills {student_name} or {materials}.
+      const names = templateVariables(template.payload.to, template.payload.subject, template.payload.body);
+      const fromNotes = extractNoteValues(event.notes, names);
+      const vars: TemplateVars = { ...base, location: event.location?.trim() || null, ...fromNotes };
       report = merge(report, await sendDraft(userId, template, `event:${event.id}`, vars));
     }
     return report;
