@@ -105,3 +105,29 @@ describe("email template placeholders", () => {
     expect(ok).toMatchObject({ ok: true, value: { schedule: { kind: "manual" }, payload: { match: null } } });
   });
 });
+
+describe("automations vs templates", () => {
+  const weekly = (body: string) =>
+    validateTemplate({
+      title: "Weekly log",
+      templateType: "recurring_automation",
+      schedule: { kind: "weekly", weekday: "fr", time: "18:00" },
+      payload: { to: "coach@school.edu", subject: "Log for {date}", body, match: null },
+    });
+
+  it("refuses a weekly automation that uses a placeholder nothing can fill", () => {
+    const result = weekly("Please print {materials} for {student_name}.");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("{materials}");
+  });
+
+  it("accepts a weekly automation that only uses what it can fill", () => {
+    expect(weekly("Hi, my log for {date} at {time}. {student_name}, grade {grade}.").ok).toBe(true);
+  });
+
+  it("lets an event automation and a template use note placeholders like {materials}", () => {
+    const payload = { to: "office@school.edu", subject: "Print", body: "Print {materials} for {student_name}.", match: "tutoring" };
+    expect(validateTemplate({ title: "On booking", templateType: "conditional_trigger", schedule: { kind: "event" }, payload }).ok).toBe(true);
+    expect(validateTemplate({ title: "From chat", templateType: "email_template", schedule: { kind: "manual" }, payload }).ok).toBe(true);
+  });
+});

@@ -179,6 +179,14 @@ export function readPayload(value: unknown): TemplatePayload | null {
   return { to, subject, body, match: match || null };
 }
 
+/** Weekly automations have no event behind them, so only these can be filled. */
+export const WEEKLY_VARIABLES = ["student_name", "grade", "event_title", "date", "time"] as const;
+
+function placeholderList(names: readonly string[]): string {
+  const tokens = names.map((n) => `{${n}}`);
+  return tokens.length < 2 ? tokens.join("") : `${tokens.slice(0, -1).join(", ")} and ${tokens[tokens.length - 1]}`;
+}
+
 export function validateTemplate(input: TemplateInput): { ok: true; value: TemplateInput } | { ok: false; error: string } {
   const title = oneLine(input.title, 200);
   if (!title) return { ok: false, error: "The automation needs a name." };
@@ -191,6 +199,15 @@ export function validateTemplate(input: TemplateInput): { ok: true; value: Templ
   }
   if (input.templateType === "recurring_automation") {
     if (input.schedule.kind !== "weekly") return { ok: false, error: "A weekly email needs a day and a time." };
+    const unknown = templateVariables(email.value.to, email.value.subject, email.value.body).filter(
+      (n) => !(WEEKLY_VARIABLES as readonly string[]).includes(n),
+    );
+    if (unknown.length) {
+      return {
+        ok: false,
+        error: `A weekly email has no event to read ${placeholderList(unknown)} from. Write it out, or use ${placeholderList(WEEKLY_VARIABLES)}.`,
+      };
+    }
     return { ok: true, value: { title, templateType: input.templateType, schedule: input.schedule, payload: { ...email.value, match: null } } };
   }
   const match = oneLine(input.payload.match, 200);
