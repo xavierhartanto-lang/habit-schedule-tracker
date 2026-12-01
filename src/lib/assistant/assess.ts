@@ -1,10 +1,11 @@
 import { looksLikeTaskTitle, normalizeText } from "@/lib/ai/extraction";
-import { cleanEmail, emailSubject, validateOutgoingEmail } from "@/lib/domain/email";
+import { cleanEmailList, emailSubject, validateOutgoingEmail } from "@/lib/domain/email";
 import {
   eventMatches,
   eventTemplateVars,
   fillTemplate,
   templateVariables,
+  titleSimilarity,
   unfilledVariables,
   validateTemplate,
   type AutomationTemplate,
@@ -1180,7 +1181,7 @@ export function assessIntent(intent: Intent, world: World): Assessment {
       const picked = pickEmailTemplate(intent, world);
       if (picked && "choices" in picked) return needs(intent, "target", "Email", "Which template should I use?", picked.choices);
       if (picked) return assessTemplateEmail(intent, world, picked.template);
-      const to = cleanEmail(intent.emailTo);
+      const to = cleanEmailList(intent.emailTo);
       const about = intent.title ?? "Email";
       if (!to) return needs(intent, "recipient", about, "What's their email address?");
       const body = (intent.emailBody ?? intent.details ?? "").trim();
@@ -1232,6 +1233,12 @@ function eventForTemplate(intent: Intent, world: World, template: AutomationTemp
   let candidates: Commitment[] = named ? [named] : [];
   if (!candidates.length && template.payload.match) candidates = all.filter((e) => eventMatches(template.payload.match, e.title));
   if (!candidates.length && intent.targetName) candidates = matchEvents(all, intent.targetName);
+  // A similar name: "Science Bowl Meeting Reminder" finds "Science Bowl practice". Best fit only.
+  if (!candidates.length) {
+    const scored = all.map((e) => ({ e, score: titleSimilarity(template.title, e.title) })).filter((x) => x.score > 0);
+    const top = Math.max(0, ...scored.map((x) => x.score));
+    candidates = scored.filter((x) => x.score === top).map((x) => x.e);
+  }
   if (!candidates.length) return null;
   const from = day ? startOfDayInZone(day, world.timeZone) : now;
   const to = new Date(from.getTime() + (day ? 1 : 60) * 86_400_000);
@@ -1255,21 +1262,47 @@ function eventForTemplate(intent: Intent, world: World, template: AutomationTemp
  * found stays as `{name}` on the card, and Send refuses until it is filled.
  */
 function assessTemplateEmail(intent: Intent, world: World, template: AutomationTemplate): Assessment {
-  const to = cleanEmail(intent.emailTo) ?? template.payload.to;
+  const to = cleanEmailList(intent.emailTo) ?? template.payload.to;
   const names = templateVariables(template.payload.subject, template.payload.body);
   const found = eventForTemplate(intent, world, template);
   const fromEvent = found ? eventTemplateVars(found.event, found.startsAt, world.timeZone, names) : {};
-  const vars = { ...fromEvent, ...(intent.templateValues ?? {}) };
+  // A day or time the user said themselves, used only when no event gave one.
+  const day = resolveDateRef(intent.date, world.todayKey, world.weekStartsOn);
+  const said: Record<string, string> = {};
+  if (day && !fromEvent.date) said.date = longDate(day);
+  if (intent.startTime && !fromEvent.time) said.time = clockLabel(intent.startTime);
+  const vars = { ...fromEvent, ...said, ...(intent.templateValues ?? {}) };
   const subject = fillTemplate(template.payload.subject, vars);
   const body = fillTemplate(template.payload.body, vars);
   const draft = validateOutgoingEmail({ to, subject, body });
   if (!draft.ok) return needs(intent, "message", template.title, draft.error);
+  const missing = unfilledVariables(draft.value);
+  // Never stage a card with a blank in it. Ask, and the answer comes back as template_values.
+  if (missing.length) return needs(intent, missingField(missing), template.title, missingQuestion(template, found, missing));
   const when = found?.startsAt ? `${found.event.title}, ${String(fromEvent.date ?? "")}`.replace(/, $/, "") : found?.event.title ?? null;
   return {
     status: "ready",
     intent,
-    spec: { kind: "send_email", ...draft.value, template: { title: template.title, event: when, missing: unfilledVariables(draft.value) } },
+    spec: { kind: "send_email", ...draft.value, template: { title: template.title, event: when, missing } },
   };
+}
+
+function longDate(key: string): string {
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
+}
+
+function missingField(missing: string[]): ClarifyField {
+  if (missing.length === 1 && missing[0] === "date") return "date";
+  if (missing.length === 1 && missing[0] === "time") return "time";
+  return "other";
+}
+
+function missingQuestion(template: AutomationTemplate, found: { event: Commitment } | null, missing: string[]): string {
+  const tokens = missing.map((n) => `{${n}}`);
+  const list = tokens.length < 2 ? tokens[0] : `${tokens.slice(0, -1).join(", ")} and ${tokens[tokens.length - 1]}`;
+  return found
+    ? `“${found.event.title}” on your calendar doesn't say what to use for ${list}. What should it be?`
+    : `I couldn't find an event like “${template.title}” on your calendar. What should I use for ${list}?`;
 }
 
 function findTemplates(templates: AutomationTemplate[], name: string | null): AutomationTemplate[] {
@@ -1287,7 +1320,7 @@ function assessTemplate(intent: Intent, world: World): Assessment {
   const about = intent.title ?? "Automation";
   if (!intent.title) return needs(intent, "other", "Automation", "What should this automation be called?");
   if (!intent.templateKind) return needs(intent, "recurrence", intent.title, "Should this go out every week, when an event is booked, or only when you ask for it?");
-  const to = cleanEmail(intent.emailTo);
+  const to = cleanEmailList(intent.emailTo);
   if (!to) return needs(intent, "recipient", intent.title, "What email address should it go to?");
   const body = (intent.emailBody ?? "").trim();
   if (!body) {

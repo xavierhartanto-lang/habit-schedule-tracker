@@ -27,7 +27,7 @@ const AUTOMATION_HINT: Record<AutomationKind, string> = {
 };
 
 const TEMPLATE_HINT =
-  "Never sends by itself. Ask in chat, such as “email the office about tutoring”. Whitespace fills it from that event and waits for you to press Send. You can use {event_title}, {date}, {time}, {location}, or any {name} written as “Name: value” in the event notes, such as {student_name}, {grade}, or {materials}.";
+  "Never sends by itself. Ask in chat, such as “email the office about tutoring”. Whitespace fills it from the matching calendar event, asks you for anything it can’t find, and waits for you to press Send. You can use {event_title}, {date}, {time}, {location}, or any {name} written as “Name: value” in the event notes, such as {student_name}, {grade}, or {materials}.";
 
 export function AutomationsBoard({
   templates,
@@ -354,8 +354,18 @@ function EmailTemplateForm({ heading, initial, locked, pending, error, onSubmit,
 function EmailFields({ initial, locked, subjectHint, bodyHint }: { initial?: AutomationTemplate; locked: boolean; subjectHint: string; bodyHint: string }) {
   return (
     <>
-      <Field label="To">
-        <Input name="to" type="email" required disabled={locked} defaultValue={initial?.payload.to} placeholder="office@school.edu" />
+      <Field label="To" hint="Separate several addresses with commas.">
+        <Input
+          name="to"
+          type="text"
+          inputMode="email"
+          autoComplete="off"
+          spellCheck={false}
+          required
+          disabled={locked}
+          defaultValue={initial?.payload.to}
+          placeholder="office@school.edu, coach@school.edu"
+        />
       </Field>
       <Field label="Subject">
         <Input name="subject" required disabled={locked} defaultValue={initial?.payload.subject} placeholder={subjectHint} />

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { isGrounded, normalizeText } from "@/lib/ai/extraction";
-import { cleanEmail } from "@/lib/domain/email";
+import { cleanEmailList } from "@/lib/domain/email";
 import type { ContextCategory, Weekday } from "@/lib/domain/types";
 import { WEEKDAYS } from "@/lib/domain/types";
 import type { DateRef } from "./dates";
@@ -126,7 +126,7 @@ const WireIntent = z.object({
   pref_max_session_minutes: z.number().int().nullable(),
   pref_buffer_minutes: z.number().int().nullable(),
   pref_protected_label: z.string().nullable().describe("update_preferences: protected time name, e.g. 'Family dinner'."),
-  email_to: z.string().nullish().describe("send_email: the one address the user stated. Null if they didn't."),
+  email_to: z.string().nullish().describe("send_email: the address or addresses the user stated, comma-separated. Null if they didn't."),
   email_body: z.string().nullish().describe("send_email: the full plain-text email, using only facts the user stated or that are already known. Null if they didn't say what it should say."),
   template_kind: z.enum(TEMPLATE_KINDS).nullable().describe("save_template: recurring = every week, conditional = when an event is booked, template = a saved email used only when asked in chat. Null otherwise."),
   template_match: z.string().nullish().describe("save_template conditional: words the event title must contain, such as tutoring."),
@@ -211,7 +211,7 @@ const ApiIntent = z.object({
   pref_max_session_minutes: apiInt(),
   pref_buffer_minutes: apiInt(),
   pref_protected_label: apiText("update_preferences: protected time name, e.g. 'Family dinner'."),
-  email_to: apiText("send_email: the one email address the user stated."),
+  email_to: apiText("send_email: the email address or addresses the user stated, comma-separated."),
   email_body: apiText("send_email: the full plain-text email. Only facts the user stated or that are already known. Empty if they did not say what it should say."),
   template_kind: apiEnum(TEMPLATE_KINDS).describe('save_template: "recurring" every week, "conditional" when an event is booked, "template" a saved email used only when asked in chat. "none" otherwise.'),
   template_match: apiText("save_template conditional: words the event title must contain, such as tutoring."),
@@ -317,7 +317,7 @@ export type Intent = {
     bufferMinutes: number | null;
     protectedLabel: string | null;
   };
-  /** send_email: the address, already checked, or null. */
+  /** send_email: the address list ("a@x.com, b@y.com"), already checked, or null. */
   emailTo: string | null;
   /** send_email: the draft body. */
   emailBody: string | null;
@@ -424,7 +424,7 @@ export function toIntent(raw: WireIntentT): Intent {
       bufferMinutes: intIn(raw.pref_buffer_minutes, 0, 60),
       protectedLabel: clean(raw.pref_protected_label, 60),
     },
-    emailTo: cleanEmail(raw.email_to),
+    emailTo: cleanEmailList(raw.email_to),
     emailBody: emailText(raw.email_body),
     templateKind: raw.template_kind ?? null,
     templateMatch: clean(raw.template_match, 200),
