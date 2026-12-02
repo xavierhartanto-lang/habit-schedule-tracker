@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "./env";
 
 const PUBLIC_PATHS = ["/login", "/auth"];
+/** Exact paths that must load without a session: the PWA files and the scheduler's endpoint (it checks its own secret). */
+const PUBLIC_FILES = new Set(["/sw.js", "/manifest.webmanifest", "/api/push/tick"]);
 
 /**
  * Runs in proxy.ts on every matched request:
@@ -38,7 +40,7 @@ export async function updateSession(request: NextRequest) {
   const signedIn = Boolean(data?.claims);
 
   const path = request.nextUrl.pathname;
-  const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
+  const isPublic = PUBLIC_FILES.has(path) || PUBLIC_PATHS.some((p) => path.startsWith(p));
 
   if (!signedIn && !isPublic) {
     const url = request.nextUrl.clone();

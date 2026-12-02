@@ -13,6 +13,10 @@ import { getGoogleStatus } from "@/features/google/server/status";
 import type { GoogleStatus } from "@/features/google/types";
 import { listLifeAreas } from "@/lib/db/life-areas";
 import { getGoogleConfig } from "@/lib/google/api";
+import { NotificationsCard } from "@/features/notifications/notifications-card";
+import { vapidPublicKey } from "@/features/notifications/server/push";
+import { getNotificationSettings, isMissingNotificationTables } from "@/lib/db/notifications";
+import { DEFAULT_NOTIFICATION_SETTINGS, type NotificationSettings } from "@/lib/notifications/plan";
 
 const DEFAULT_ASSISTANT: AssistantSettings = { proactivity: "balanced", quietHoursStart: "22:00", quietHoursEnd: "07:00" };
 
@@ -21,6 +25,15 @@ function timezones(): string[] {
     return Intl.supportedValuesOf("timeZone");
   } catch {
     return ["UTC", DEFAULT_PROFILE.timezone];
+  }
+}
+
+async function loadNotifications(userId: string): Promise<{ settings: NotificationSettings; ready: boolean }> {
+  try {
+    return { settings: await getNotificationSettings(userId), ready: true };
+  } catch (error) {
+    if (!isMissingNotificationTables(error)) console.error("[settings] notification settings", error);
+    return { settings: DEFAULT_NOTIFICATION_SETTINGS, ready: false };
   }
 }
 
@@ -37,6 +50,7 @@ export async function SettingsContent() {
         listLifeAreas(user.id).catch(() => []),
       ])
     : [null, null, null, null, []];
+  const notifications = user ? await loadNotifications(user.id) : { settings: DEFAULT_NOTIFICATION_SETTINGS, ready: false };
   const googleStatus: GoogleStatus = google ?? { state: getGoogleConfig() ? "disconnected" : "not_configured" };
 
   return (
@@ -97,6 +111,12 @@ export async function SettingsContent() {
       <AssistantForm
         settings={assistant?.ok ? assistant.settings : DEFAULT_ASSISTANT}
         disabled={!user || (assistant !== null && !assistant.ok)}
+      />
+      <NotificationsCard
+        settings={notifications.settings}
+        publicKey={vapidPublicKey()}
+        ready={notifications.ready}
+        disabled={!user}
       />
       <PreferencesForm prefs={prefs ?? DEFAULT_PREFERENCES} disabled={!user} />
     </div>

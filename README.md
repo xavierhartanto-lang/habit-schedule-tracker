@@ -54,8 +54,14 @@ The signup trigger creates a `profiles` row and a `user_preferences` row for eve
 | `GOOGLE_CLIENT_ID` | for Google Calendar import | **no** | OAuth client ID (Web application). |
 | `GOOGLE_CLIENT_SECRET` | for Google Calendar import | **no** | OAuth client secret. Also derives the key that encrypts stored Google tokens. |
 | `GOOGLE_REDIRECT_URI` | no | **no** | Override for the OAuth redirect. Defaults to `<origin>/api/google/callback`. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | for notifications | yes | Web Push public key (`npx web-push generate-vapid-keys`). |
+| `VAPID_PRIVATE_KEY` | for notifications | **no** | Web Push private key, from the same command. |
+| `VAPID_SUBJECT` | recommended | **no** | `mailto:you@example.com` or your https site. Push services use it to reach the sender. |
+| `SUPABASE_SECRET_KEY` | for background notifications | **no** | Supabase secret (service role) key. Read only by `lib/supabase/admin.ts`. |
+| `CRON_SECRET` | for background notifications | **no** | Long random string. The scheduler sends it to `/api/push/tick`. |
 
-The service-role / secret key is **not used** and must never be given a `NEXT_PUBLIC_` prefix.
+The service-role / secret key must never be given a `NEXT_PUBLIC_` prefix. It is read
+only by `lib/supabase/admin.ts`, for the background notification check (see below).
 
 ## Google Calendar
 
@@ -99,6 +105,36 @@ anyone else connect means publishing the app, and because `calendar.events`
 is a sensitive scope, Google must verify the app first (privacy policy,
 domain, demo video; it takes days to weeks).
 
+## Phone notifications
+
+Whitespace is installable (web app manifest + `public/sw.js`) and sends Web
+Push notifications. Settings → Notifications turns them on per device and
+chooses which ones come:
+
+- **Morning plan** at the user's time: the daily brief in one line.
+- **Check-ins** in the evening: "Did you get to …?" for tasks due today or
+  yesterday. Each task is asked once. Never "overdue".
+- **Calendar clashes** any time: the engine's proposed fix ("I'd skip Soccer
+  that day. Want me to?"). Tapping opens Home; nothing changes until approved.
+
+Calm limits: never in the Assistant's quiet hours, at most 3 a day, one per
+run, nothing sent twice (`notification_log`). Morning and check-in go out only
+within 3 hours after their time.
+
+How it runs: a scheduler calls `/api/push/tick` every 15 minutes with
+`Authorization: Bearer $CRON_SECRET` (see `supabase/push-schedule.sql`). For
+each user with a device, the route signs in as that user (a one-time token
+from the admin API, no email sent), syncs Google Calendar, runs the same
+engine as Home and sends at most one notification. All of that runs inside
+`runAsUser` (`lib/supabase/acting.ts`), so `lib/db` uses the user's own
+session and RLS still applies. The secret key is used only to list who has a
+device and to start that session.
+
+iPhone and iPad (iOS 16.4+): notifications only work after Safari → Share →
+Add to Home Screen, opened from the Home Screen icon. Push needs https, so
+phones need the deployed app; Chrome on `localhost` works for testing with
+"Send a test".
+
 ## Project structure
 
 ```
@@ -138,6 +174,7 @@ supabase/migrations/        SQL migrations
   The engine (`lib/scheduling/planner`) takes events, preferences and requests and returns
   proposed sessions with reasons, or an honest "doesn't fit". `checkPlacements` re-checks
   sessions against the current calendar right before anything is saved.
+- **Background work** (only `/api/push/tick`) runs as one user at a time through `lib/supabase/acting.ts`. Nothing else may read the secret key.
 - **AI** lives in `lib/ai`. It will read a structured `UserContext` and call the scheduling engine, never place events itself.
 - **Placeholder data** lives only in `lib/placeholder` and must render with `<SampleDataBadge />`.
 
