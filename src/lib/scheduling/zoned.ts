@@ -186,3 +186,11 @@ export function rezoneWallClock(iso: string, fromZone: string, toZone: string): 
   const at = new Date(iso);
   return zonedToUtc(dateKeyInZone(at, fromZone), timeKeyInZone(at, fromZone), toZone).toISOString();
 }
+
+/** True when both zones show the same wall clock time at `at` (so aliases like US/Pacific count as the same). */
+export function sameClock(a: string, b: string, at: Date = new Date()): boolean {
+  if (a === b) return true;
+  const fmt = (timeZone: string) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  return fmt(a) === fmt(b);
+}
