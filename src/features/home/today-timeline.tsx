@@ -41,6 +41,15 @@ export function until(ms: number) {
   return m && h < 3 ? `in ${h} h ${m} min` : `in ${h} h`;
 }
 
+/** "48 min left", "1 h 20 min left". */
+export function left(ms: number) {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return `${min} min left`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} h ${m} min left` : `${h} h left`;
+}
+
 /** One line under "Your today": what's happening and what's left, from the clock. */
 export function TodaySummary({ items, timeZone }: { items: TodayItem[]; timeZone: string }) {
   const now = useNow();
@@ -202,10 +211,11 @@ function Block({
         <div
           className={cn(
             "w-[60px] shrink-0 pt-3 text-right text-[12.5px] font-medium tabular-nums sm:w-[68px]",
-            live ? "text-accent-ink" : "text-ink-3",
+            "text-ink-3",
             past && "opacity-50",
           )}
         >
+          {/* A start time, never the clock: the live block's card shows the real time. */}
           {formatTimeInZone(start, timeZone)}
         </div>
         {/* Dot on the rail. */}
@@ -230,7 +240,7 @@ function Block({
           ) : live ? (
             <p className="mb-0.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-accent-ink">
               <span aria-hidden className="size-1.5 animate-pulse-dot rounded-full bg-accent" />
-              Now
+              Now · <span className="tabular-nums">{formatTimeInZone(now, timeZone)}</span>
             </p>
           ) : next ? (
             <p className="mb-0.5 text-[11px] font-bold uppercase tracking-[0.08em] tabular-nums text-ink-3">Next · {until(start.getTime() - now.getTime())}</p>
@@ -259,6 +269,7 @@ function Block({
               <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${progress * 100}%` }} />
             </div>
           )}
+          {live && <p className="mt-1.5 text-[12px] tabular-nums text-ink-3">{left(end.getTime() - now.getTime())}</p>}
           {/* Plan vs reality: once a work session has started, the user can say how it went. */}
           {c.sessionId && !done && (live || past) && (
             <div className="mt-2">
