@@ -25,7 +25,7 @@ import type { StoredPlan } from "@/lib/db/plans";
  * an idempotency key and optional time edits, which are validated again.
  */
 
-const PATHS = ["/", "/calendar", "/tasks", "/habits", "/areas", "/about-you"];
+const PATHS = ["/", "/calendar", "/tasks", "/habits", "/insights", "/areas", "/about-you"];
 
 function friendly(error: unknown): string {
   if (error instanceof DataValidationError) return error.message;

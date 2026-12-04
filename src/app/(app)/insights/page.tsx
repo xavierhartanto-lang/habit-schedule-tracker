@@ -5,23 +5,22 @@ import { Suspense } from "react";
 
 export const metadata: Metadata = { title: "Insights" };
 
-export default function InsightsPage() {
+export default function InsightsPage(props: PageProps<"/insights">) {
   return (
     <div className="space-y-6">
-      <PageHeader title="Insights" description="A clear look at how your week is actually going." />
+      <PageHeader title="Insights" description="What you got done this week." />
       <Suspense
         fallback={
           <div className="space-y-5">
-            <Skeleton className="h-48 rounded-[20px]" />
-            <Skeleton className="h-64 rounded-[20px]" />
-            <div className="grid gap-5 lg:grid-cols-2">
-              <Skeleton className="h-64 rounded-[20px]" />
-              <Skeleton className="h-64 rounded-[20px]" />
+            <Skeleton className="h-80 rounded-[28px]" />
+            <div className="grid gap-5 lg:grid-cols-5">
+              <Skeleton className="h-48 rounded-[20px] lg:col-span-2" />
+              <Skeleton className="h-64 rounded-[20px] lg:col-span-3" />
             </div>
           </div>
         }
       >
-        <InsightsContent />
+        <InsightsContent searchParams={props.searchParams} />
       </Suspense>
     </div>
   );

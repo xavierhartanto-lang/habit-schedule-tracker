@@ -8,6 +8,8 @@ import { onboardingCoverage, type KnownFact, type OnboardingCoverage, type Promp
 import { isPillarCommitment } from "@/lib/domain/commitments";
 import { dueParts } from "@/lib/domain/tasks";
 import type { Commitment, ContextItem, Task } from "@/lib/domain/types";
+import { listLifeAreas } from "@/lib/db/life-areas";
+import { winsContext } from "@/features/insights/server/wins";
 
 /**
  * Turns the user's saved context (built by the data layer, which already
@@ -143,6 +145,15 @@ export async function loadChatContext(
   const facts = toKnownFacts(ctx);
   const upcoming = toUpcoming(ctx);
   const today = todayIn(ctx.profile.timezone, now);
+  // Habits and the week's wins (the same numbers as Insights), so "how did my week go?" has real answers.
+  const wins = ctx.permissions.personalization
+    ? await listLifeAreas(userId)
+        .then((areas) => winsContext({ userId, timeZone: ctx.profile.timezone, weekStartsOn: ctx.preferences.weekStartsOn, todayKey: today.date, areas }, now))
+        .catch((error) => {
+          console.warn("[chat] week summary unavailable", error);
+          return null;
+        })
+    : null;
 
   return {
     prompt: {
@@ -151,6 +162,8 @@ export async function loadChatContext(
       facts,
       upcoming: upcoming.map((u) => u.line),
       openTasks: ctx.openTasks.slice(0, 40).map((t) => taskLine(t, ctx.profile.timezone)),
+      habits: wins?.habits,
+      week: wins?.week,
       personalizationEnabled: ctx.permissions.personalization,
       today,
     },

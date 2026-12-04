@@ -129,7 +129,11 @@ export type ActionSpec =
   | { kind: "task_complete"; task: Task }
   | { kind: "task_remove"; task: Task }
   | { kind: "habit_create"; title: string; lifeAreaId: string | null; cadence: HabitCadence }
-  | { kind: "habit_update"; habit: Habit; cadence: HabitCadence }
+  | { kind: "habit_update"; habit: Habit; cadence: HabitCadence | null; title?: string }
+  /** Check a habit off for a day (done) or take that back. */
+  | { kind: "habit_log"; habit: Habit; date: string; done: boolean }
+  /** Stop tracking a habit. It's archived, so its history stays and Undo is exact. */
+  | { kind: "habit_remove"; habit: Habit }
   | { kind: "goal_create"; title: string; lifeAreaId: string | null; targetDate: string | null; description: string | null }
   | { kind: "goal_update"; goal: Goal; progress: number | null; targetDate: string | null }
   | {
@@ -735,6 +739,23 @@ function cadenceOf(intent: Intent): HabitCadence | null {
   return null;
 }
 
+/** "All my habits", "both of them": the planner gave each intent its own h ref. */
+const HABITS_COLLECTIVE = /^(?:(?:all|both|each|every)(?: of)?(?: (?:the|my|them|those|these))*(?: (?:habits?|of them|ones))?|everything|(?:my|the) habits|them|those|these)[.!?]*$/i;
+
+/**
+ * The day a habit check-off is for: today unless the user named one. A
+ * plain weekday means the most recent one ("I ran Monday" on a Thursday),
+ * never a day ahead. Null when the day is still ahead.
+ */
+function habitDay(intent: Intent, world: World): string | null {
+  const ref = intent.date;
+  if (!hasDateRef(ref)) return world.todayKey;
+  let date = resolveDateRef(ref, world.todayKey, world.weekStartsOn);
+  if (date && date > world.todayKey && ref.weekday && !ref.isoDate && ref.dayOffset === null && ref.week !== "next") date = addDaysToKey(date, -7);
+  if (!date || date > world.todayKey) return null;
+  return date;
+}
+
 export type PlanAmount = Extract<ActionSpec, { kind: "plan_time" }>["amount"];
 
 function planAmount(intent: Intent): PlanAmount | null {
@@ -966,8 +987,38 @@ export function assessIntent(intent: Intent, world: World): Assessment {
       if (!found.ok) return found.result;
       const habit = found.item;
       const cadence = cadenceOf(intent);
-      if (!cadence) return needs(intent, "amount", habit.title, `How often should ${lower(habit.title)} be?`, ["Every day", "3 times a week"]);
-      return { status: "ready", intent, spec: { kind: "habit_update", habit, cadence } };
+      // A rename: the new name in title, the user's words for the habit in target_name.
+      const title = intent.targetName && intent.title && normalizeText(intent.title) !== normalizeText(habit.title) ? intent.title : undefined;
+      if (!cadence && !title) return needs(intent, "amount", habit.title, `How often should ${lower(habit.title)} be?`, ["Every day", "3 times a week"]);
+      return { status: "ready", intent, spec: { kind: "habit_update", habit, cadence, ...(title ? { title } : {}) } };
+    }
+
+    case "log_habit":
+    case "unlog_habit": {
+      const done = intent.type === "log_habit";
+      // "Did all my habits today": each intent carries its own h ref.
+      const collective = intent.targetRef && refs.habits.has(intent.targetRef) && HABITS_COLLECTIVE.test((intent.targetName ?? intent.title ?? "").trim());
+      let habit: Habit;
+      if (collective) habit = refs.habits.get(intent.targetRef!)!;
+      else {
+        const found = findTarget(intent, world, refs.habits, "habit", { words: intent.targetName ?? intent.title });
+        if (!found.ok) return found.result;
+        habit = found.item;
+      }
+      const date = habitDay(intent, world);
+      if (!date) {
+        return { status: "skip", intent, reason: "Future day.", note: `That day hasn't happened yet, so ${habit.title} wasn't checked off. It can be checked off on the day.` };
+      }
+      if (date < addDaysToKey(world.todayKey, -366)) {
+        return { status: "skip", intent, reason: "Too far back.", note: `That day is too far back to change.` };
+      }
+      return { status: "ready", intent, spec: { kind: "habit_log", habit, date, done } };
+    }
+
+    case "remove_habit": {
+      const found = findTarget(intent, world, refs.habits, "habit", { words: intent.targetName ?? intent.title });
+      if (!found.ok) return found.result;
+      return { status: "ready", intent, spec: { kind: "habit_remove", habit: found.item } };
     }
 
     case "create_goal": {

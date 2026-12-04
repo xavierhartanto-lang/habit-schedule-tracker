@@ -69,6 +69,8 @@ type Props = {
   aiConfigured: boolean;
   /** Onboarding: the assistant opens the conversation when it is empty. */
   autoStart?: boolean;
+  /** Sent once as the user's first message when the conversation is empty ("How did my week go?" from Insights). */
+  initialPrompt?: string | null;
   /** Shown above the composer when there are no messages yet. */
   emptyState?: ReactNode;
   suggestions?: string[];
@@ -100,6 +102,7 @@ export function Chat({
   initialMessages,
   aiConfigured,
   autoStart = false,
+  initialPrompt = null,
   emptyState,
   suggestions = [],
   placeholder = "Message Whitespace…",
@@ -295,6 +298,13 @@ export function Chat({
     started.current = true;
     void run({});
   }, [autoStart, aiConfigured, initialMessages.length, run]);
+
+  // A question handed over from another page (Insights' "Ask about your week").
+  useEffect(() => {
+    if (!initialPrompt || !aiConfigured || started.current || initialMessages.length > 0) return;
+    started.current = true;
+    void run({ message: initialPrompt });
+  }, [initialPrompt, aiConfigured, initialMessages.length, run]);
 
   const startWith = (s: ChatStarter) => {
     if (busy || !aiConfigured) return;

@@ -96,7 +96,8 @@ export async function loadWorld(userId: string, now: Date): Promise<LoadedWorld>
   const todayKey = dateKeyInZone(now, timeZone);
   const weekStartsOn = prefs?.weekStartsOn ?? 1;
   const [habits, goals] = await Promise.all([
-    listActiveHabits(userId, { from: todayKey, to: todayKey }),
+    // This week's check-offs, so "uncheck my run yesterday" and "did I read today?" have the facts.
+    listActiveHabits(userId, { from: addDaysToKey(todayKey, -7), to: todayKey }),
     listGoals(userId, { status: "active", limit: 50 }),
   ]);
 

@@ -145,6 +145,8 @@ const UNDOABLE: ReadonlySet<PlanItemAction> = new Set([
   "update_event",
   "create_habit",
   "update_habit",
+  "log_habit",
+  "remove_habit",
   "create_goal",
   "update_goal",
   "set_life_area",

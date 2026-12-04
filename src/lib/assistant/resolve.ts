@@ -11,7 +11,7 @@ import { ABBREVIATIONS } from "./naming";
  * completes "Chemistry Homework"). When several match, the user is asked.
  */
 
-const STOP = new Set(["the", "a", "an", "my", "our", "for", "with", "of", "to", "and", "at", "on", "in", "task", "event", "thing", "one", "that", "this", "it"]);
+const STOP = new Set(["the", "a", "an", "my", "our", "for", "with", "of", "to", "and", "at", "on", "in", "task", "event", "habit", "goal", "thing", "one", "that", "this", "it"]);
 
 /** Words that say what kind of activity it is, not which one. A match on these alone is weak. */
 const GENERIC = new Set([
@@ -43,7 +43,11 @@ const GENERIC = new Set([
 const ABBREV = new Map(Object.entries(ABBREVIATIONS).map(([k, v]) => [k, v.toLowerCase()]));
 
 function stem(word: string): string {
-  if (word.length > 5 && word.endsWith("ing")) return word.slice(0, -3);
+  if (word.length > 5 && word.endsWith("ing")) {
+    const base = word.slice(0, -3);
+    // "running" -> "run", "swimming" -> "swim" (but "spelling" keeps its "ll").
+    return /([bdgmnprt])\1$/.test(base) ? base.slice(0, -1) : base;
+  }
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss") && !word.endsWith("us") && !word.endsWith("is")) return word.slice(0, -1);
   return word;

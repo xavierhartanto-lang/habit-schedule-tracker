@@ -29,7 +29,10 @@ export const INTENT_TYPES = [
   "complete_task", // mark an existing task done
   "remove_task", // delete an existing task for good ("delete my essay task")
   "create_habit",
-  "update_habit", // change how often
+  "update_habit", // change how often, or rename
+  "log_habit", // the user did a habit on a day: "I went for my run", "mark reading done for yesterday"
+  "unlog_habit", // take a habit check-off back: "I didn't actually read today", "uncheck my run"
+  "remove_habit", // stop tracking a habit: "remove my journaling habit"
   "create_goal",
   "update_goal", // progress or target date
   "set_life_area", // categorize an existing record
