@@ -256,6 +256,38 @@ textarea {
 }
 
 /* Studio surfaces: the app mark and the AI's mark share one indigo gradient. */
+/*
+  Phone tab bar: a frosted gradient pill that takes its color from the page
+  (white into a soft indigo in light, deep surface into indigo in dark), so it
+  sits in the screen instead of on top of it.
+*/
+.tabbar-glass {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 82%, transparent) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--accent) 16%, var(--surface)) 92%, transparent) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent),
+    0 14px 32px -14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar-glass {
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface-3) 82%, transparent) 0%,
+      color-mix(in srgb, #23215a 90%, transparent) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.07),
+      0 0 0 1px rgb(139 140 255 / 0.14),
+      0 16px 36px -14px rgb(0 0 0 / 0.8);
+  }
+}
+
 .brand-gradient {
   background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));
 }

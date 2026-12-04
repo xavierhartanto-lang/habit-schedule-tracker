@@ -64,8 +64,8 @@ export function TimeGrid({
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
-      {/* Day headers */}
-      <div className="grid border-b border-border" style={{ gridTemplateColumns: columns }}>
+      {/* Day headers. A single day on a phone already has the week strip above, so skip it there. */}
+      <div className={cn("grid border-b border-border", dayKeys.length === 1 && "max-sm:hidden")} style={{ gridTemplateColumns: columns }}>
         <div />
         {dayKeys.map((k) => {
           const today = k === todayKey;

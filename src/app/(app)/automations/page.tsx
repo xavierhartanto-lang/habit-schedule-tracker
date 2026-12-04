@@ -9,6 +9,7 @@ export default function AutomationsPage() {
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <PageHeader
+        keepDescriptionOnPhone
         title="Automations"
         description="Automations send by themselves until you turn them off. Email templates are filled from your calendar when you ask in chat, and always wait for Send."
       />

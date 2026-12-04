@@ -134,9 +134,12 @@ export function CalendarView({
           </h2>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 xl:justify-end">
-          <Legend />
-          <div className="flex items-center gap-2">
-            <Segmented label="Calendar view" value={view} options={VIEW_OPTIONS} onChange={(v) => go(v, date)} />
+          {/* Blocks carry their own lock icon; on a phone the key is just noise. */}
+          <div className="hidden sm:block">
+            <Legend />
+          </div>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Segmented label="Calendar view" value={view} options={VIEW_OPTIONS} onChange={(v) => go(v, date)} className="flex-1 sm:flex-none" />
             <Button size="sm" onClick={() => openNew(defaultNewDate)} disabled={disabled} aria-label="New event">
               <Plus className="size-3.5" /> <span className="hidden sm:inline">Event</span>
             </Button>

@@ -5,16 +5,21 @@ import { formatDuration } from "@/lib/scheduling/time";
 import Link from "next/link";
 import { formatDue } from "@/features/tasks/format";
 import { PriorityTag } from "@/features/tasks/priority";
+import { taskIdsShown } from "./adaptive/adaptive-rail";
 import { loadHomeData } from "./home-data";
+import { loadHomeIntel } from "./home-intel";
 import { RailNote, RailSection } from "./rail-section";
 import { TaskCheck } from "./task-check";
 
 /** Open tasks, highest priority first. Render inside <Suspense>. */
 export async function PriorityTasks() {
-  const { ctx, openTasks, error } = await loadHomeData();
-  const tasks = sortPriorityTasks(openTasks).slice(0, 4);
+  const [{ ctx, openTasks, error }, intel] = await Promise.all([loadHomeData(), loadHomeIntel()]);
+  // Skip tasks the cards above already show, so Home never lists one task twice.
+  const shown = intel.layout ? taskIdsShown(intel.layout) : new Set<string>();
+  const tasks = sortPriorityTasks(openTasks.filter((t) => !shown.has(t.id))).slice(0, 4);
+  if (!error && tasks.length === 0 && openTasks.length > 0) return null;
   return (
-    <RailSection title="Tasks" href="/tasks" hrefLabel="All tasks">
+    <RailSection title={shown.size > 0 ? "Also on your list" : "Tasks"} href="/tasks" hrefLabel="All tasks">
       {error ? (
         <RailNote tone="danger">Couldn&apos;t load tasks.</RailNote>
       ) : tasks.length === 0 ? (

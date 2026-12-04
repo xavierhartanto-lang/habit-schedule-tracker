@@ -12,7 +12,8 @@ import { Brand } from "./brand";
 /**
  * Phone and tablet chrome (below lg). A slim top bar with the brand and a
  * "More" sheet for every secondary page, and a floating tab bar with the
- * assistant as the center action. Heights come from --topbar-h / --tabbar-h
+ * assistant as the center action. The bar is a frosted gradient
+ * (.tabbar-glass) tinted from the theme so it blends with the page. Heights come from --topbar-h / --tabbar-h
  * in globals.css so pages can size themselves around them.
  */
 
@@ -171,7 +172,7 @@ export function MobileTabBar() {
       )}
     >
       <div className="bg-gradient-to-t from-bg via-bg/80 to-transparent px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-4">
-        <ul className="pointer-events-auto mx-auto grid h-[3.75rem] max-w-md grid-cols-5 items-stretch rounded-[22px] bg-sidebar px-1 shadow-[0_14px_34px_-12px_rgb(5_7_12/0.55),0_1px_2px_rgb(5_7_12/0.1)] ring-1 ring-inset ring-white/[0.06]">
+        <ul className="pointer-events-auto mx-auto grid h-[3.75rem] max-w-md grid-cols-5 items-stretch tabbar-glass rounded-[22px] px-1">
           {left.map((item) => (
             <TabLink key={item.href} item={item} active={isActive(pathname, item.href)} />
           ))}
@@ -204,10 +205,10 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
         aria-current={active ? "page" : undefined}
         className={cn(
           "flex h-full flex-col items-center justify-center gap-0.5 rounded-2xl text-[10.5px] font-medium tracking-[0.01em] transition-[color,transform] duration-150 active:scale-95",
-          active ? "text-sidebar-ink" : "text-sidebar-ink-2",
+          active ? "font-semibold text-ink" : "text-ink-3",
         )}
       >
-        <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors duration-200", active && "bg-sidebar-active text-[var(--brand-from)]")}>
+        <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors duration-200", active && "bg-accent/15 text-accent")}>
           <Icon className="size-[20px]" strokeWidth={active ? 2.2 : 1.8} />
         </span>
         <span className="truncate">{item.shortLabel ?? item.label}</span>

@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Calendar" };
 
 export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-0 sm:space-y-6">
       <PageHeader
         title="Calendar"
         description="Fixed commitments hold their place. Flexible activities can move around them."

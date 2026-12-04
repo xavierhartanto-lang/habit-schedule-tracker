@@ -189,24 +189,32 @@ function GoalCard({
       </div>
 
       <div className="mt-auto pt-4">
+        {/* One bar: it shows progress and you drag it to update (an invisible range sits on top). */}
         <div className="flex items-center gap-3">
-          <Progress value={value} color={areaColors(area).color} />
+          <div className="relative flex h-7 flex-1 items-center">
+            <Progress value={value} color={areaColors(area).color} />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute size-4 -translate-x-1/2 rounded-full ring-[3px] ring-surface shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
+              style={{ left: `clamp(8px, ${value}%, calc(100% - 8px))`, background: areaColors(area).color }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={value}
+              disabled={disabled}
+              aria-label={`Progress for ${g.title}`}
+              onChange={(e) => setDraft(Number(e.target.value))}
+              onPointerUp={commit}
+              onKeyUp={commit}
+              onBlur={commit}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+            />
+          </div>
           <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-ink-2">{value}%</span>
         </div>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={value}
-          disabled={disabled}
-          aria-label={`Progress for ${g.title}`}
-          onChange={(e) => setDraft(Number(e.target.value))}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-          className="mt-2 w-full accent-[var(--accent)] disabled:opacity-50"
-        />
       </div>
     </Card>
   );
