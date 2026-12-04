@@ -1230,18 +1230,62 @@ export function buildPlan(input: BuildInput): BuiltPlan {
         }
         break;
       }
-      case "habit_create":
-      case "habit_update": {
-        const isNew = spec.kind === "habit_create";
+      case "habit_create": {
         ctx.items.push({
-          action: isNew ? "create_habit" : "update_habit",
-          title: isNew ? spec.title : spec.habit.title,
-          targetId: isNew ? null : spec.habit.id,
+          action: "create_habit",
+          title: spec.title,
+          targetId: null,
           autoApply: auto,
-          payload: isNew
-            ? { title: spec.title, lifeAreaId: spec.lifeAreaId, cadence: spec.cadence }
-            : { habitId: spec.habit.id, cadence: spec.cadence },
-          display: { ...EMPTY_DISPLAY, detail: cadenceText(spec.cadence), reason: isNew ? "New habit." : "New frequency." },
+          payload: { title: spec.title, lifeAreaId: spec.lifeAreaId, cadence: spec.cadence },
+          display: { ...EMPTY_DISPLAY, detail: cadenceText(spec.cadence), reason: "New habit." },
+        });
+        break;
+      }
+      case "habit_update": {
+        const parts = [spec.title ? `Renamed to ${spec.title}` : null, spec.cadence ? cadenceText(spec.cadence) : null].filter(Boolean);
+        ctx.items.push({
+          action: "update_habit",
+          title: spec.habit.title,
+          targetId: spec.habit.id,
+          autoApply: auto,
+          payload: { habitId: spec.habit.id, cadence: spec.cadence, ...(spec.title ? { title: spec.title } : {}) },
+          display: { ...EMPTY_DISPLAY, detail: parts.join(" · ") || null, reason: spec.title && !spec.cadence ? "New name." : "New frequency." },
+        });
+        break;
+      }
+      case "habit_log": {
+        const day = spec.date === input.world.todayKey ? "Today" : shortDate(spec.date);
+        const already = spec.habit.completedOn.includes(spec.date);
+        if (already === spec.done) {
+          ctx.notes.push(`${spec.habit.title} was already ${spec.done ? "checked off" : "not checked off"} for ${day.toLowerCase() === "today" ? "today" : day}. Nothing changed; say so in a few words.`);
+          break;
+        }
+        ctx.items.push({
+          action: "log_habit",
+          title: spec.habit.title,
+          targetId: spec.habit.id,
+          // The user said they did it (or didn't): it's recorded now, Undo on the card.
+          // Whitespace's own "did you do it?" waits for a tap.
+          autoApply: fromUser,
+          payload: { habitId: spec.habit.id, date: spec.date, done: spec.done },
+          display: {
+            ...EMPTY_DISPLAY,
+            detail: `${spec.done ? "Done" : "Not done"} · ${day}`,
+            reason: spec.done ? "You said you did it." : "Check-off taken back.",
+          },
+        });
+        break;
+      }
+      case "habit_remove": {
+        ctx.items.push({
+          action: "remove_habit",
+          title: spec.habit.title,
+          targetId: spec.habit.id,
+          // "Remove my journaling habit": done now, Undo brings it back with its history.
+          autoApply: explicit && fromUser,
+          commanded: explicit && fromUser,
+          payload: { habitId: spec.habit.id },
+          display: { ...EMPTY_DISPLAY, detail: "Stop tracking", reason: "You asked to remove it. Its history stays, and Undo brings it back." },
         });
         break;
       }

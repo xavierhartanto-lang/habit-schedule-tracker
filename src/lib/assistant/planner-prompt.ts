@@ -1,7 +1,8 @@
 import { formatFacts, type ChatTurn, type KnownFact, type PromptContext } from "@/lib/ai/prompts";
 import type { AutomationTemplate } from "@/lib/domain/templates";
 import { templateSummary } from "@/lib/domain/templates";
-import type { Commitment, LifeAreaRecord } from "@/lib/domain/types";
+import type { Commitment, Habit, LifeAreaRecord } from "@/lib/domain/types";
+import { cadenceLabel } from "@/lib/domain/habits";
 import { repeatLabel } from "@/lib/domain/tasks";
 import { parseRRule, describeRecurrence } from "@/lib/scheduling/recurrence";
 import { dateKeyInZone, timeKeyInZone } from "@/lib/scheduling/zoned";
@@ -38,7 +39,11 @@ Choosing a type
 - create_event: something at a set time (class, practice, game, exam, appointment, "school until 3 every weekday" = weekdays, start_time empty if unknown).
 - create_task: a to-do or assignment. Tasks are priority-first: always set priority. high = urgent or high-stakes (exams, applications, big graded work, "asap", "really important"); low = optional or "whenever" ("someday", "if I have time"); medium otherwise. A due date is optional: fill deadline only when the user stated one, and never ask for one. A task can repeat and stay on the list: "add a task to check school assignments every day" = create_task with recurrence daily (weekdays, weekly or monthly the same way). Checking it off brings it back next time. That is a task, not a habit, when they want to check something off. plan_time: the user wants time found for work ("I need 3 hours to study this week", "practice piano twice"); amount_kind total/sessions/single. Do not invent session lengths: set session_minutes only if stated.
 - One message can hold several intents: "chem exam next Friday, need 3 hours to study, piano twice" = create_event (exam, date fr/next, no time yet) + plan_time (study, amount_kind total 180, deadline fr/next) + plan_time (piano, sessions, session_count 2).
-- create_habit / update_habit: repeated personal practice the user wants to track ("start exercising twice a week" = create_habit weekly times_per_week 2). If they also want it on the calendar, add plan_time.
+- create_habit / update_habit: repeated personal practice the user wants to track ("start exercising twice a week" = create_habit weekly times_per_week 2). If they also want it on the calendar, add plan_time. update_habit changes how often (cadence, times_per_week, days) or renames it (title = the new name only, target_name = their words for the habit).
+- log_habit: the user did a habit (an h ref) on a day: "I went for my run", "read my 20 minutes", "mark journaling done for yesterday" (date day_offset -1), "I did piano Monday and Wednesday" (one log_habit per day). target_ref = the h ref, target_name = their words, date only if they named a day (empty = today). "Did all my habits today": one log_habit per h ref. Never ask them to confirm: Whitespace checks it off right away with an Undo. If the thing is an open task (t ref), use complete_task instead.
+- unlog_habit: take a habit check-off back: "I didn't actually read today", "uncheck my run yesterday", "I marked piano by mistake".
+- remove_habit: stop tracking a habit: "remove my journaling habit", "I'm done tracking sleep", "delete the reading habit". explicit = true when they ask directly.
+- Questions about habits or the week ("how are my habits going?", "did I read today?", "how did my week go?") need no intent: the reply answers from <habits> and <week_so_far>.
 - create_goal / update_goal (progress 0-100, target_date).
 - set_life_area: "put robotics under Extracurriculars".
 - update_preferences: "don't schedule anything after 9pm" (pref_day_end 21:00), "keep 6-7 for dinner" (pref_protected_label Dinner, start_time 18:00, end_time 19:00), "max 1 hour sessions".
@@ -109,7 +114,13 @@ function automationLine(t: AutomationTemplate): string {
   ].join("\n");
 }
 
-export function formatRefs(refs: RefTable, timeZone: string): string {
+/** "Read 20 minutes (every day, checked off today)": enough for the planner to tell a check-off from an uncheck. */
+export function habitLine(h: Pick<Habit, "title" | "cadence" | "completedOn">, todayKey: string): string {
+  const today = h.completedOn.includes(todayKey) ? "checked off today" : "not checked off today";
+  return `${h.title} (${cadenceLabel(h.cadence).toLowerCase()}, ${today})`;
+}
+
+export function formatRefs(refs: RefTable, timeZone: string, todayKey: string = dateKeyInZone(new Date(), timeZone)): string {
   const lines: string[] = [];
   for (const [ref, t] of refs.tasks) {
     const bits = [
@@ -122,7 +133,7 @@ export function formatRefs(refs: RefTable, timeZone: string): string {
   }
   for (const [ref, e] of refs.events) lines.push(`${ref} event: ${eventLine(e, timeZone)}${googleNote(e)}`);
   for (const [ref, b] of refs.blocks) lines.push(`${ref} session Whitespace scheduled: ${eventLine(b, timeZone)}`);
-  for (const [ref, h] of refs.habits) lines.push(`${ref} habit: ${h.title}`);
+  for (const [ref, h] of refs.habits) lines.push(`${ref} habit: ${habitLine(h, todayKey)}`);
   for (const [ref, g] of refs.goals) lines.push(`${ref} goal: ${g.title}${typeof g.progress === "number" ? ` (${g.progress}%)` : ""}`);
   return lines.length ? lines.join("\n") : "Nothing yet.";
 }
@@ -207,7 +218,7 @@ export function buildPlannerUserPrompt(input: {
     `<calendar>\n${calendarTable(input.todayKey)}\n</calendar>`,
     `<what_whitespace_knows>\n${formatKnowledge(input.knowledge)}\n</what_whitespace_knows>`,
     `<life_areas>\n${input.areas.map((a) => a.name).join(", ") || "None"}\n</life_areas>`,
-    `<current_plan>\n${formatRefs(input.refs, input.timeZone)}\n</current_plan>`,
+    `<current_plan>\n${formatRefs(input.refs, input.timeZone, input.todayKey)}\n</current_plan>`,
     `<automations>\n${input.templates?.length ? input.templates.map(automationLine).join("\n") : "None."}\n</automations>`,
     `<active_actions>\n${input.actions.map((a) => actionLine(a, input.savedRefs?.get(a.id))).join("\n") || "None."}\n</active_actions>`,
     `<recent_conversation>\n${history || "None."}\n</recent_conversation>`,

@@ -115,7 +115,11 @@ export const PAYLOAD_SCHEMAS = {
   complete_task: z.object({ taskId: zUuid, nextDueAt: zIso.nullish() }),
   remove_task: z.object({ taskId: zUuid }),
   create_habit: z.object({ title: zText(200), lifeAreaId: zAreaId, cadence: zCadence }),
-  update_habit: z.object({ habitId: zUuid, cadence: zCadence }),
+  update_habit: z
+    .object({ habitId: zUuid, cadence: zCadence.nullish(), title: zText(200).nullish() })
+    .refine((v) => !!v.cadence || !!v.title, "Nothing to change."),
+  log_habit: z.object({ habitId: zUuid, date: zDateKey, done: z.boolean() }),
+  remove_habit: z.object({ habitId: zUuid }),
   create_goal: z.object({ title: zText(200), lifeAreaId: zAreaId, targetDate: zDateKey.nullish(), description: zOptText(2000) }),
   update_goal: z.object({ goalId: zUuid, progress: z.number().int().min(0).max(100).nullable(), targetDate: zDateKey.nullish() }),
   set_life_area: z.object({ table: z.enum(["commitments", "tasks", "habits", "goals"]), id: zUuid, lifeAreaId: zAreaId }),
@@ -315,7 +319,19 @@ export function toOp(item: { id: string; action: PlanItemAction; payload: unknow
     case "update_habit": {
       const p = parsePayload("update_habit", item.payload);
       if (!p.ok) return p;
-      return { ok: true, op: { ...base, op: "update_habit", id: p.value.habitId, patch: habitColumns(p.value.cadence) } };
+      const patch: Record<string, unknown> = { ...(p.value.cadence ? habitColumns(p.value.cadence) : {}) };
+      if (p.value.title) patch.title = p.value.title;
+      return { ok: true, op: { ...base, op: "update_habit", id: p.value.habitId, patch } };
+    }
+    case "log_habit": {
+      const p = parsePayload("log_habit", item.payload);
+      if (!p.ok) return p;
+      return { ok: true, op: { ...base, op: "log_habit", id: p.value.habitId, date: p.value.date, done: p.value.done } };
+    }
+    case "remove_habit": {
+      const p = parsePayload("remove_habit", item.payload);
+      if (!p.ok) return p;
+      return { ok: true, op: { ...base, op: "archive_habit", id: p.value.habitId } };
     }
     case "create_goal": {
       const p = parsePayload("create_goal", item.payload);

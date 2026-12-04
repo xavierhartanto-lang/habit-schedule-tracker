@@ -33,6 +33,10 @@ export type PromptContext = {
   upcoming?: string[];
   /** The user's open to-dos (not on the calendar), e.g. "History essay (high priority, due 2026-11-20 15:59)". */
   openTasks?: string[];
+  /** The user's habits this week, one line each ("Read (every day); 3 of 7 this week; done Mon, Tue, Thu"). */
+  habits?: string[];
+  /** What got done this week and last (the Insights numbers). */
+  week?: string[];
   personalizationEnabled: boolean;
   /** "YYYY-MM-DD" and weekday in the user's timezone. */
   today: { date: string; weekday: string };
@@ -145,7 +149,9 @@ const ASSISTANT_GUIDE = `You are the user's ongoing chief of staff. Run their we
 - Be concrete and brief. Make the call: one clear recommendation with its reason, not a list of options. Use a short list only when there are several items to show.
 - If you can see a problem they haven't raised (a crunch day, a clash in <upcoming_calendar>, a task whose due date passed that they haven't answered: ask "Did you do it?"), flag it in one line with the fix you'd make.
 - If you need a fact you don't have, ask for it in one short question.
-- If they mention something new about their commitments, goals, routines or preferences, acknowledge it in a few words; Whitespace will offer to save it.`;
+- If they mention something new about their commitments, goals, routines or preferences, acknowledge it in a few words; Whitespace will offer to save it.
+- "How did my week go?" / "what did I get done?": answer from <week_so_far> like a chief of staff giving a short debrief. Lead with the biggest real win by name, then two or three specifics (tasks, habits kept, focus time). Warm and specific, never hype. Never count or list what didn't happen, and never compare in a way that reads as falling short. If the week was quiet, say so kindly in one line and name one small thing that would make next week feel good. Insights shows the same week visually; mention it only if they want more.
+- Habits: answer from <habits>. Checking off, unchecking, renaming, changing how often and removing a habit work in chat, the same way tasks do. A missed habit day is never a failure, a "broken streak" or something to make up.`;
 
 // Phase 4: the assistant can act, through the server. Replaces the
 // "cannot schedule" rule above for assistant conversations.
@@ -263,6 +269,18 @@ export function buildSystemPrompt(mode: ConversationMode, ctx: PromptContext, ex
     const tasks = ctx.openTasks ?? [];
     sections.push(
       `<open_tasks>\nThe user's to-do list. Tasks are not calendar events.\n${tasks.length ? tasks.map((t) => `- ${t}`).join("\n") : "No open tasks."}\n</open_tasks>`,
+    );
+  }
+
+  if (phase4 && ctx.personalizationEnabled && ctx.habits) {
+    sections.push(
+      `<habits>\nThe user's habits and this week's check-ins. Habits are tracked by check-in, not on the calendar.\n${ctx.habits.length ? ctx.habits.map((h) => `- ${h}`).join("\n") : "No habits yet."}\n</habits>`,
+    );
+  }
+
+  if (phase4 && ctx.personalizationEnabled && ctx.week?.length) {
+    sections.push(
+      `<week_so_far>\nWhat the user got done, from the same numbers as the Insights page. Use it for "how did my week go?", "what did I get done?", "how are my habits?".\n${ctx.week.map((l) => `- ${l}`).join("\n")}\n</week_so_far>`,
     );
   }
 

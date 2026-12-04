@@ -13,11 +13,15 @@ export const metadata: Metadata = { title: "AI Assistant" };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SUGGESTIONS = [
+  "How did my week go?",
   "What does my week look like?",
   "Help me fit in time for a new club",
   "I have a big test Friday. Where should I study?",
   "I've changed my practice schedule",
 ];
+
+/** Questions other pages can open the assistant with (?ask=week). Fixed, so a link can't put words in the user's mouth. */
+const ASK: Record<string, string> = { week: "How did my week go?" };
 
 const FRAME =
   "flex h-[calc(100dvh-var(--topbar-h)-var(--tabbar-h))] overflow-hidden bg-surface lg:mx-4 lg:my-3 lg:h-[calc(100dvh-1.5rem)] lg:rounded-[22px] lg:border lg:border-border/70 lg:shadow-card dark:lg:border-border";
@@ -54,8 +58,9 @@ function Header({ title, subtitle, right }: { title: string; subtitle?: string; 
 }
 
 async function AssistantContent({ searchParams }: { searchParams: PageProps<"/assistant">["searchParams"] }) {
-  const { c } = await searchParams;
+  const { c, ask } = await searchParams;
   const requested = typeof c === "string" ? c : null;
+  const initialPrompt = requested === null && typeof ask === "string" ? (ASK[ask] ?? null) : null;
   if (requested !== null && !UUID_RE.test(requested)) {
     return (
       <div className={FRAME}>
@@ -101,6 +106,7 @@ async function AssistantContent({ searchParams }: { searchParams: PageProps<"/as
             initialMessages={data.messages}
             aiConfigured={data.aiConfigured}
             suggestions={SUGGESTIONS}
+            initialPrompt={initialPrompt}
             placeholder="Ask about your week, a deadline, or a new commitment…"
             emptyState={
               <div className="flex flex-col items-center py-10 text-center">

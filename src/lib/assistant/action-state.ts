@@ -380,6 +380,8 @@ export function targetIdOf(spec: ActionSpec): string | null {
     case "remove_event":
       return spec.events[0]?.id ?? null;
     case "habit_update":
+    case "habit_log":
+    case "habit_remove":
       return spec.habit.id;
     case "goal_update":
       return spec.goal.id;
