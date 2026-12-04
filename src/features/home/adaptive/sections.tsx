@@ -80,14 +80,8 @@ function FocusView({ section, ctx }: ViewProps<"focus">) {
           </p>
         </div>
       </div>
-      {f.now ? (
-        <p className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] leading-relaxed tabular-nums text-ink-2">
-          <span className="mr-1.5 text-[10.5px] font-bold uppercase tracking-wide text-accent-ink">Now</span>
-          {f.now.message}
-        </p>
-      ) : (
-        <p className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] tabular-nums text-ink-2">{free}</p>
-      )}
+      {/* What's happening now lives in "Your today" right above; don't say it twice. */}
+      {!f.now && <p className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] tabular-nums text-ink-2">{free}</p>}
       {f.then.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px]">
           <span className="font-semibold text-ink-3">Then</span>

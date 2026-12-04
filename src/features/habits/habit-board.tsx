@@ -198,24 +198,29 @@ function HabitRow({
             const future = k > todayKey;
             const planned = isScheduledOn(h.cadence, k);
             return (
-              <button
-                key={k}
-                type="button"
-                disabled={disabled || future}
-                onClick={() => onToggle(k, !isDone)}
-                aria-pressed={isDone}
-                aria-label={`${formatDateKey(k, { weekday: "long", month: "short", day: "numeric" })}: ${isDone ? "done" : "not done"}${planned ? "" : " (not planned)"}`}
-                className={cn(
-                  "grid size-7 place-items-center rounded-md border transition-[background-color,border-color,transform] duration-150 active:scale-90 disabled:cursor-default pointer-coarse:size-9 pointer-coarse:rounded-lg",
-                  !isDone && !future && "hover:border-ink-3",
-                  !planned && !isDone && "border-dashed opacity-60",
-                  future && "opacity-40",
-                  k === todayKey && !isDone && "ring-1 ring-accent/50",
-                )}
-                style={isDone ? { background: color, borderColor: color } : { borderColor: "var(--border-strong)" }}
-              >
-                {isDone && <Check className="size-3.5 text-on-accent" strokeWidth={3} />}
-              </button>
+              <span key={k} className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  disabled={disabled || future}
+                  onClick={() => onToggle(k, !isDone)}
+                  aria-pressed={isDone}
+                  aria-label={`${formatDateKey(k, { weekday: "long", month: "short", day: "numeric" })}: ${isDone ? "done" : "not done"}${planned ? "" : " (not planned)"}`}
+                  className={cn(
+                    "grid size-7 place-items-center rounded-md border transition-[background-color,border-color,transform] duration-150 active:scale-90 disabled:cursor-default pointer-coarse:size-9 pointer-coarse:rounded-lg",
+                    !isDone && !future && "hover:border-ink-3",
+                    !planned && !isDone && "border-dashed opacity-60",
+                    future && "opacity-40",
+                    k === todayKey && !isDone && "ring-1 ring-accent/50",
+                  )}
+                  style={isDone ? { background: color, borderColor: color } : { borderColor: "var(--border-strong)" }}
+                >
+                  {isDone && <Check className="size-3.5 text-on-accent" strokeWidth={3} />}
+                </button>
+                {/* Phones have no column header, so each square names its day. */}
+                <span aria-hidden className={cn("text-[10px] font-medium leading-none sm:hidden", k === todayKey ? "text-accent" : "text-ink-3")}>
+                  {formatDateKey(k, { weekday: "narrow" })}
+                </span>
+              </span>
             );
           })}
         </div>

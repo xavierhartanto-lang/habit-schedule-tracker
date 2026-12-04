@@ -43,7 +43,7 @@ export function SessionOutcomeChips({ id, outcome }: { id: string; outcome: Sess
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className="ml-[70px] flex basis-full items-center gap-1 text-left text-[11.5px] text-ink-3 hover:text-ink-2"
+        className="flex basis-full items-center gap-1 text-left text-[11.5px] text-ink-3 hover:text-ink-2"
         aria-label={`${label}. Change`}
       >
         <Check aria-hidden className="size-3" />
@@ -53,9 +53,9 @@ export function SessionOutcomeChips({ id, outcome }: { id: string; outcome: Sess
   }
 
   return (
-    <div className="ml-[70px] basis-full">
+    <div className="basis-full">
       <p className="mb-1 text-[11.5px] text-ink-3">How did it go?</p>
-      <div role="group" aria-label="How did this session go?" className="flex flex-wrap items-center gap-1">
+      <div role="group" aria-label="How did this session go?" className="grid max-w-xs grid-cols-3 gap-1.5">
         {CHOICES.map((c) => (
           <button
             key={c.value}
@@ -63,7 +63,7 @@ export function SessionOutcomeChips({ id, outcome }: { id: string; outcome: Sess
             disabled={pending}
             onClick={() => save(c.value)}
             className={cn(
-              "min-h-7 rounded-full bg-surface-2 px-2.5 text-[11.5px] font-medium text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent-ink disabled:opacity-60",
+              "min-h-8 rounded-full bg-surface-2 px-2.5 text-[12px] pointer-coarse:min-h-10 font-medium text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent-ink disabled:opacity-60",
             )}
           >
             {c.label}

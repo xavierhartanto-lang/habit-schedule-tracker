@@ -31,7 +31,7 @@ import {
 import type { LifeAreaRecord, Task, TaskPriority, TaskRepeat, TaskStatus } from "@/lib/domain/types";
 import { formatDuration } from "@/lib/scheduling/time";
 import { cn } from "@/lib/utils/cn";
-import { CalendarPlus, Check, CircleCheck, Clock, Flag, ListTree, Plus, Repeat, Target, Trash2, X } from "lucide-react";
+import { CalendarPlus, Check, CircleCheck, Clock, Flag, ListTree, Plus, Repeat, SlidersHorizontal, Target, Trash2, X } from "lucide-react";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { removeTask, saveTask, setTaskDone } from "./actions";
 import { DidYouDoIt } from "./did-you-do-it";
@@ -59,6 +59,7 @@ export function TaskBoard({
 }) {
   const [filter, setFilter] = useState<TaskFilter>(DEFAULT_TASK_FILTER);
   const [sort, setSort] = useState<TaskSort>("priority");
+  const [showFilters, setShowFilters] = useState(false);
   const [editing, setEditing] = useState<{ task: Task | null } | null>(null);
   const [optimistic, setOptimistic] = useOptimistic(
     tasks,
@@ -128,6 +129,7 @@ export function TaskBoard({
   const setF = <K extends keyof TaskFilter>(k: K, v: TaskFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
   const filtered =
     filter.area !== "all" || filter.priority !== "all" || filter.due !== "all" || filter.status !== "open";
+  const narrowed = filter.area !== "all" || filter.priority !== "all" || sort !== "priority";
 
   return (
     <div className="space-y-4">
@@ -146,9 +148,20 @@ export function TaskBoard({
                 { value: "all", label: "All" },
               ]}
             />
-
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              className={cn(
+                "ml-auto flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors sm:hidden",
+                showFilters || narrowed ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-ink-2",
+              )}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              Filter{narrowed ? " · on" : ""}
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div className={cn("grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center", showFilters ? "grid" : "hidden")}>
             <FilterSelect label="Life area" value={filter.area} onChange={(v) => setF("area", v)}>
               <option value="all">All areas</option>
               <option value="none">No area</option>
@@ -398,6 +411,8 @@ function QuickAdd({ areas, todayKey, disabled, onMore }: { areas: LifeAreaRecord
   const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // On a phone the options stay tucked away until there's something to add.
+  const expanded = title.trim().length > 0 || showDue || repeat !== "";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -435,10 +450,10 @@ function QuickAdd({ areas, todayKey, disabled, onMore }: { areas: LifeAreaRecord
             className="border-transparent bg-transparent px-1 hover:border-transparent focus:border-transparent focus:ring-0"
           />
         </div>
-        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <div className={cn("flex-col gap-2 md:flex md:flex-row md:items-center", expanded ? "flex" : "hidden")}>
           <PriorityPicker value={priority} onChange={setPriority} disabled={disabled} size="sm" className="md:w-64" />
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Select aria-label="Life area" value={areaId} onChange={(e) => setAreaId(e.target.value)} disabled={disabled} className="h-8 min-w-0 flex-1 text-[13px] md:w-36 md:flex-none">
+            <Select aria-label="Life area" value={areaId} onChange={(e) => setAreaId(e.target.value)} disabled={disabled} className="h-8 min-w-[7.5rem] flex-1 basis-28 text-[13px] md:w-36 md:flex-none">
               <LifeAreaOptions areas={areas} />
             </Select>
             {showDue ? (

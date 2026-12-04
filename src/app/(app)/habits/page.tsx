@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Habits & Goals" };
 
 export default function HabitsPage() {
   return (
-    <div className="space-y-8">
+    <div className="space-y-0 sm:space-y-8">
       <PageHeader
         title="Habits & Goals"
         description="Consistency over intensity. Track what you repeat and where it leads."
