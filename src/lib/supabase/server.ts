@@ -5,12 +5,19 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import type { Database } from "@/lib/db/database.types";
 import { getSupabaseEnv } from "./env";
+import { actingClient } from "./acting";
+
+type ServerClient = ReturnType<typeof createServerClient<Database>>;
 
 /**
  * Per-request server client bound to the user's auth cookies.
  * Returns null when Supabase env vars are missing so the UI can still render.
  */
-export async function createSupabaseServerClient() {
+export async function createSupabaseServerClient(): Promise<ServerClient | null> {
+  // Background work signed in as one user (lib/supabase/acting): use that session.
+  const acting = actingClient();
+  if (acting) return acting as unknown as ServerClient;
+
   const env = getSupabaseEnv();
   if (!env) return null;
 

@@ -311,6 +311,42 @@ export type GoogleCalendarRow = Timestamps & {
   access_role?: "owner" | "writer" | "reader" | "freeBusyReader" | null;
 };
 
+/** Phone notifications (20261207000000). One row per device. */
+export type PushSubscriptionRow = Timestamps & {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  failures: number;
+  last_success_at: string | null;
+};
+
+export type NotificationSettingsRow = Timestamps & {
+  user_id: string;
+  morning_enabled: boolean;
+  /** "HH:MM" local. */
+  morning_time: string;
+  check_ins_enabled: boolean;
+  check_in_time: string;
+  conflicts_enabled: boolean;
+};
+
+export type NotificationKindEnum = "morning" | "check_in" | "conflict" | "test";
+
+export type NotificationLogRow = {
+  id: string;
+  user_id: string;
+  kind: NotificationKindEnum;
+  dedupe_key: string;
+  covers: string[];
+  local_date: string;
+  title: string;
+  body: string;
+  sent_at: string;
+};
+
 export type PlanKindEnum = "actions" | "schedule" | "reschedule";
 export type PlanStatusEnum = "pending" | "partially_applied" | "applied" | "rejected" | "stale";
 export type PlanItemStatusEnum = "pending" | "applied" | "rejected" | "conflict" | "failed" | "undone";
@@ -382,6 +418,9 @@ export type Database = {
       template_runs: Table<TemplateRunRow, "user_id" | "template_id" | "occurrence_key">;
       google_connections: Table<GoogleConnectionRow, "user_id" | "refresh_token">;
       google_calendars: Table<GoogleCalendarRow, "user_id" | "google_calendar_id" | "name">;
+      push_subscriptions: Table<PushSubscriptionRow, "user_id" | "endpoint" | "p256dh" | "auth">;
+      notification_settings: Table<NotificationSettingsRow, "user_id">;
+      notification_log: Table<NotificationLogRow, "user_id" | "kind" | "dedupe_key" | "local_date" | "title" | "body">;
     };
     Views: Record<string, never>;
     Functions: {
@@ -395,6 +434,10 @@ export type Database = {
       };
       undo_plan_item: {
         Args: { p_item_id: string };
+        Returns: undefined;
+      };
+      claim_push_subscription: {
+        Args: { p_endpoint: string; p_p256dh: string; p_auth: string; p_user_agent: string | null };
         Returns: undefined;
       };
       save_school_schedule: {
