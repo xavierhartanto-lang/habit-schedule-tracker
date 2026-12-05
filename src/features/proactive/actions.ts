@@ -8,7 +8,7 @@ import { DataValidationError, NotFoundError, SupabaseNotConfiguredError } from "
 import { getAssistantSettings as readSettings, saveAssistantSettings as writeSettings } from "@/lib/db/scheduling-preferences";
 import { isUuid } from "@/lib/domain/context-items";
 import { dismissFor, linkPlanFor, markShownFor, proposeFromRecommendationFor } from "./server/service";
-import type { AssistantSettings } from "./types";
+import { isRecommendationActionId, type AssistantSettings } from "./types";
 
 /**
  * Server actions for proactive recommendations and assistant settings.
@@ -51,7 +51,7 @@ export async function proposeFromRecommendation(input: {
   actionId: string;
   conversationId?: string | null;
 }): Promise<Result<{ plan: PlanView | null; prompt: string | null }>> {
-  if (!isUuid(input?.id) || typeof input.actionId !== "string" || input.actionId.length > 60) {
+  if (!isUuid(input?.id) || !isRecommendationActionId(input.actionId)) {
     return { ok: false, error: "That suggestion wasn't found." };
   }
   const conversationId = input.conversationId && isUuid(input.conversationId) ? input.conversationId : null;

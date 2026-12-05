@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildPlan } from "@/lib/assistant/build-plan";
 import { event, NOW, PREFS, task, TZ, uuid, weekCalendar, world } from "@/lib/assistant/__tests__/fixtures";
 import type { Commitment, Task } from "@/lib/domain/types";
+import { isRecommendationActionId } from "@/features/proactive/types";
 import { addDaysToKey, startOfDayInZone, zonedToUtc } from "@/lib/scheduling/zoned";
 import type { Recommendation, RecommendationAction } from "@/features/proactive/types";
 import { toNudge } from "@/features/home/proactive";
@@ -354,5 +355,18 @@ describe("adding an event that clashes (chat)", () => {
     const plan = build(eventSpec("Tennis", "2026-11-19", "17:00", "18:00", "FREQ=WEEKLY;BYDAY=TH"), [recital]);
     expect(plan.items.map((i) => i.action)).toEqual(["create_event"]);
     expect(plan.notes.some((n) => n.startsWith("Tennis overlaps Piano recital") && n.includes("Recommend keeping Piano recital"))).toBe(true);
+  });
+});
+
+describe("conflict fix buttons reach the assistant", () => {
+  it("accepts every action id the engine makes, including keep:<event id>", () => {
+    for (const id of ["reschedule", "lighten_day", "plan_week", "keep:6f1c1f0e-4b5a-4c7e-9a7d-2f3b1c0d9e8a", "keep:ws_mixed-ID_1"]) {
+      expect(isRecommendationActionId(id)).toBe(true);
+    }
+  });
+  it("still refuses junk", () => {
+    for (const id of ["", "a b", "keep:", ":x", "keep:a:b", "x".repeat(81), 42, null]) {
+      expect(isRecommendationActionId(id)).toBe(false);
+    }
   });
 });
