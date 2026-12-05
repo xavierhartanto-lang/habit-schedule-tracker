@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { loadHomeAssistant } from "./assistant-data";
 import { AssistantBar, AssistantOverlay, AssistantTrigger } from "./assistant-overlay";
 import { shownIds } from "./proactive";
+import { SnapLink } from "@/features/capture/snap-link";
 import { quoteForDay } from "./quotes";
 import { Weather } from "./weather";
 
@@ -160,10 +161,18 @@ export async function HomeTop({ fresh: freshParam, open, conversation, ask }: Ho
           </>
         }
         greeting={data.opening.greeting}
-        aside={<AssistantTrigger waiting={waiting} className="hidden sm:flex" />}
+        aside={
+          <div className="hidden shrink-0 items-center gap-2 sm:flex">
+            <SnapLink shape="round" />
+            <AssistantTrigger waiting={waiting} />
+          </div>
+        }
       />
       <QuoteOfTheDay todayKey={data.todayKey} />
-      <AssistantBar waiting={waiting} className="sm:hidden" />
+      <div className="flex gap-2 sm:hidden">
+        <AssistantBar waiting={waiting} className="min-w-0 flex-1" />
+        <SnapLink shape="tile" />
+      </div>
       <AssistantOverlay
         // A different chat from the URL (past chats, New chat) starts a new sheet.
         key={`${requested ?? ""}|${fresh}|${initialPrompt ?? ""}`}
