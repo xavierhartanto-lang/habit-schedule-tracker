@@ -28,6 +28,8 @@ export type GoogleEvent = {
   guestsCanModify?: boolean;
   /** Set on a repeating event's master. */
   recurrence?: string[];
+  /** Whitespace's own copies carry a private marker (lib/google/mirror). */
+  extendedProperties?: { private?: Record<string, string>; shared?: Record<string, string> };
 };
 
 export type GoogleAccess = "read" | "delete" | "edit";
@@ -105,6 +107,8 @@ export function mapGoogleEvent(
   ctx: { userTimeZone: string; calendarTimeZone?: string | null; calendarWritable?: boolean },
 ): ImportedEvent | null {
   if (!event.id || event.status === "cancelled") return null;
+  // Whitespace's own copy of one of its blocks: the original is already here.
+  if (event.extendedProperties?.private?.whitespaceMirror === "1") return null;
   if (event.eventType && SKIPPED_TYPES.has(event.eventType)) return null;
   if (event.attendees?.some((a) => a.self && a.responseStatus === "declined")) return null;
   const start = event.start;

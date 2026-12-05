@@ -10,6 +10,9 @@ import type { GoogleCalendarRow, GoogleConnectionRow } from "./database.types";
  * Only lib/google + features/google call this.
  */
 
+export const MIRROR_MIGRATION_MISSING =
+  "Showing plans in Google Calendar needs the database update 20261209000000. Run it in Supabase, then try again.";
+
 export const GOOGLE_MIGRATION_MISSING =
   "Google Calendar import needs the database update 20261201000000. Run it in Supabase, then try again.";
 
@@ -20,7 +23,7 @@ export function isMissingSchema(error: { code?: string; message?: string }): boo
     error.code === "42703" ||
     error.code === "PGRST204" ||
     error.code === "PGRST205" ||
-    /google_(connections|calendars)|external_(source|id|calendar_id|url|series_id|access|shared)|can_write|can_send|access_role/.test(error.message ?? "")
+    /google_(connections|calendars)|external_(source|id|calendar_id|url|series_id|access|shared)|can_write|can_send|access_role|mirror_(plans|synced_at|error)/.test(error.message ?? "")
   );
 }
 
@@ -66,7 +69,19 @@ export async function saveGoogleConnection(
 
 export async function updateGoogleConnection(
   userId: string,
-  patch: Partial<Pick<GoogleConnectionRow, "access_token" | "access_token_expires_at" | "last_synced_at" | "last_sync_error" | "sync_started_at">>,
+  patch: Partial<
+    Pick<
+      GoogleConnectionRow,
+      | "access_token"
+      | "access_token_expires_at"
+      | "last_synced_at"
+      | "last_sync_error"
+      | "sync_started_at"
+      | "mirror_plans"
+      | "mirror_synced_at"
+      | "mirror_error"
+    >
+  >,
 ): Promise<void> {
   const supabase = await requireDb();
   const { error } = await supabase.from("google_connections").update(patch).eq("user_id", userId);
