@@ -74,7 +74,9 @@ export function AutomationsBoard({
 
   const list = (items: AutomationTemplate[], empty: string) =>
     items.length === 0 ? (
-      <p className="text-[13px] text-ink-3">{empty}</p>
+      <p className="rounded-[20px] border border-dashed border-border px-5 py-6 text-center text-[13px] leading-relaxed text-ink-3 text-pretty">
+        {empty}
+      </p>
     ) : (
       items.map((template) =>
         editing === template.id ? (
@@ -165,7 +167,7 @@ export function AutomationsBoard({
 function SectionHeading({ title, action, disabled, onAdd }: { title: string; action: string; disabled: boolean; onAdd: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h2 className="text-[13px] font-medium uppercase tracking-wide text-ink-3">{title}</h2>
+      <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">{title}</h2>
       <Button size="sm" variant="secondary" disabled={disabled} onClick={onAdd}>
         {action}
       </Button>

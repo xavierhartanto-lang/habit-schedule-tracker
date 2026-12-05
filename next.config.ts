@@ -4,6 +4,11 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  async redirects() {
+    // The assistant lives on Home now (a sheet). Old links keep working:
+    // ?c= and ?ask= carry over, and chat=1 opens the sheet.
+    return [{ source: "/assistant", destination: "/?chat=1", permanent: false }];
+  },
   async headers() {
     return [
       {

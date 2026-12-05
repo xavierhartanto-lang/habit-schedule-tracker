@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default function SettingsPage() {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full max-w-[880px] lg:mx-0 mx-auto">
       <PageHeader title="Settings" description="Your profile, planning preferences and privacy." />
       <Suspense
         fallback={

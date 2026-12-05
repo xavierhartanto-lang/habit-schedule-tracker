@@ -7,6 +7,7 @@ import { ChevronRight, LayoutGrid, LogOut, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type MouseEvent } from "react";
+import { openHomeAssistant } from "@/features/home/adaptive/home-bridge";
 import { Brand } from "./brand";
 
 /**
@@ -18,8 +19,7 @@ import { Brand } from "./brand";
  */
 
 const TABS = NAV_ITEMS.filter((i) => i.mobile);
-const MORE = NAV_ITEMS.filter((i) => !i.mobile && i.href !== "/assistant");
-const ASSISTANT = NAV_ITEMS.find((i) => i.href === "/assistant")!;
+const MORE = NAV_ITEMS.filter((i) => !i.mobile);
 
 export function MobileTopBar() {
   const pathname = usePathname();
@@ -108,9 +108,6 @@ function MoreLink({ item, active, onNavigate }: { item: NavItem; active: boolean
   );
 }
 
-/** The composer on Home and on the Assistant page shares this id (chat.tsx: `${mode}-input`). */
-const COMPOSER_ID = "assistant-input";
-
 /** True while a text field has focus on a touch screen, i.e. the keyboard is likely up. */
 function useTyping() {
   const [typing, setTyping] = useState(false);
@@ -148,17 +145,12 @@ export function MobileTabBar() {
   const typing = useTyping();
   const left = TABS.slice(0, 2);
   const right = TABS.slice(2);
-  const assistantActive = isActive(pathname, ASSISTANT.href);
-
-  // On a page that already has the composer, the center action jumps to it
-  // instead of navigating away. Everywhere else it opens the assistant.
+  // The assistant lives on Home as a sheet. On Home the center action opens
+  // it in place; anywhere else it goes Home with the sheet open.
   function onAsk(e: MouseEvent<HTMLAnchorElement>) {
-    const input = document.getElementById(COMPOSER_ID) as HTMLTextAreaElement | null;
-    if (!input) return;
+    if (pathname !== "/") return;
     e.preventDefault();
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    input.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
-    input.focus({ preventScroll: true });
+    openHomeAssistant();
   }
 
   return (
@@ -178,10 +170,9 @@ export function MobileTabBar() {
           ))}
           <li className="grid place-items-center">
             <Link
-              href={ASSISTANT.href}
+              href="/?chat=1"
               onClick={onAsk}
-              aria-label="Ask Whitespace"
-              aria-current={assistantActive ? "page" : undefined}
+              aria-label="Ask AI"
               className="brand-gradient group grid size-12 place-items-center rounded-full text-white shadow-[0_6px_16px_-4px_rgb(79_70_229/0.7)] transition-transform duration-150 ease-out active:scale-90"
             >
               <Sparkles className="size-[22px] transition-transform duration-300 ease-out group-active:rotate-12" strokeWidth={2} />

@@ -98,7 +98,7 @@ async function confirm(
 
 function revalidateChat() {
   revalidatePath("/onboarding");
-  revalidatePath("/assistant", "layout");
+  revalidatePath("/", "layout");
 }
 
 export async function saveProposal(input: {
@@ -205,7 +205,7 @@ export async function deleteConversation(input: { conversationId: string }): Pro
   } catch (error) {
     return { ok: false, error: friendly(error) };
   }
-  revalidatePath("/assistant", "layout");
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

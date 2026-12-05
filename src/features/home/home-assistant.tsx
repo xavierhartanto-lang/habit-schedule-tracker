@@ -5,7 +5,7 @@ import { Database, LogIn, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { loadHomeAssistant } from "./assistant-data";
-import { AssistantOverlay, AssistantTrigger } from "./assistant-overlay";
+import { AssistantBar, AssistantOverlay, AssistantTrigger } from "./assistant-overlay";
 import { shownIds } from "./proactive";
 import { quoteForDay } from "./quotes";
 import { Weather } from "./weather";
@@ -50,9 +50,10 @@ export function HomeTopSkeleton() {
           <Skeleton className="h-4 w-44" />
           <Skeleton className="mt-3 h-10 w-72 max-w-full" />
         </div>
-        <Skeleton className="size-12 rounded-full" />
+        <Skeleton className="hidden h-12 w-32 rounded-full sm:block" />
       </div>
       <Skeleton className="h-5 w-80 max-w-full" />
+      <Skeleton className="h-14 rounded-2xl sm:hidden" />
     </div>
   );
 }
@@ -68,8 +69,26 @@ function Blocked({ icon, title, body, action }: { icon: ReactNode; title: string
   );
 }
 
-export async function HomeTop({ fresh }: { fresh: boolean }) {
-  const data = await loadHomeAssistant();
+/** Questions other pages can open the assistant with (?ask=week). Fixed, so a link can't put words in the user's mouth. */
+const ASK: Record<string, string> = { week: "How did my week go?" };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type HomeTopParams = {
+  /** ?new=1: start a fresh chat. */
+  fresh: boolean;
+  /** ?chat=1: open the assistant on load (the tab bar's center button, old /assistant links). */
+  open: boolean;
+  /** ?c=<id>: reopen a past chat. */
+  conversation: string | null;
+  /** ?ask=<key>: start a fresh chat with a fixed question. */
+  ask: string | null;
+};
+
+export async function HomeTop({ fresh: freshParam, open, conversation, ask }: HomeTopParams) {
+  const requested = conversation && UUID_RE.test(conversation) ? conversation : null;
+  const initialPrompt = !requested && ask ? (ASK[ask] ?? null) : null;
+  const fresh = freshParam || initialPrompt !== null;
+  const data = await loadHomeAssistant(requested);
 
   if (data.state === "preview") {
     return (
@@ -113,7 +132,7 @@ export async function HomeTop({ fresh }: { fresh: boolean }) {
     );
   }
 
-  const resumed = !fresh && data.messages.length > 0;
+  const resumed = !fresh && (data.messages.length > 0 || (requested !== null && data.conversationId === requested));
   const conversationId = resumed ? data.conversationId : null;
 
   const { proactive } = data;
@@ -129,6 +148,7 @@ export async function HomeTop({ fresh }: { fresh: boolean }) {
     .filter((s) => !actionChips.some((c) => c.label === s.label))
     .slice(0, Math.max(0, (proactive.nudges.length ? 3 : 4) - actionChips.length));
   const nudges = resumed ? proactive.resumeNudges : proactive.nudges;
+  const waiting = nudges.length > 0 || Boolean(proactive.opening && !resumed);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -140,13 +160,18 @@ export async function HomeTop({ fresh }: { fresh: boolean }) {
           </>
         }
         greeting={data.opening.greeting}
-        aside={<AssistantTrigger waiting={nudges.length > 0 || Boolean(proactive.opening && !resumed)} />}
+        aside={<AssistantTrigger waiting={waiting} className="hidden sm:flex" />}
       />
       <QuoteOfTheDay todayKey={data.todayKey} />
+      <AssistantBar waiting={waiting} className="sm:hidden" />
       <AssistantOverlay
+        // A different chat from the URL (past chats, New chat) starts a new sheet.
+        key={`${requested ?? ""}|${fresh}|${initialPrompt ?? ""}`}
         resumed={resumed}
-        autoOpen={fresh}
+        conversations={data.conversations}
+        autoOpen={fresh || open || requested !== null}
         chat={{
+          initialPrompt,
           conversationId,
           initialMessages: resumed ? data.messages : [],
           aiConfigured: data.aiConfigured,

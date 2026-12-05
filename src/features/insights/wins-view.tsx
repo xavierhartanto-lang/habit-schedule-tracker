@@ -423,7 +423,7 @@ export function GoalsCard({ goals }: { goals: GoalWin[] }) {
 export function AskAboutWeek() {
   return (
     <Link
-      href="/assistant?ask=week"
+      href="/?ask=week"
       className="group flex items-center gap-3 rounded-[20px] border border-border/70 bg-surface px-5 py-4 shadow-card transition-[box-shadow,transform] duration-200 hover:shadow-[var(--shadow-md)] active:scale-[0.99] dark:border-border"
     >
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">

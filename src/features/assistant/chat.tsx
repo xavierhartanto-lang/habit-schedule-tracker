@@ -78,7 +78,7 @@ type Props = {
   /**
    * "overlay" (Home's assistant sheet): starters send right away and sit
    * under the opening line, Home's suggestion buttons run here, and the URL
-   * is left alone. "page" (/assistant): the full screen.
+   * is left alone. "page" (onboarding): the full screen.
    */
   variant?: "page" | "overlay";
   /** Overlay only: false while the sheet is closed, so it can jump to the newest message when it opens. */
@@ -237,9 +237,6 @@ export function Chat({
             if (!conversationId) {
               createdConversation = true;
               setConversationId(event.conversation.id);
-              if (mode === "assistant" && !embedded) {
-                window.history.replaceState(null, "", `/assistant?c=${event.conversation.id}`);
-              }
             }
             break;
           case "user_message":
@@ -289,7 +286,7 @@ export function Chat({
       // Pick up the new conversation in the history list.
       if (createdConversation || applied) router.refresh();
     },
-    [busy, conversationId, mode, router, embedded, opening],
+    [busy, conversationId, mode, router, opening],
   );
 
   // Onboarding: let the assistant say hello first.

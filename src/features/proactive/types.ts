@@ -85,6 +85,14 @@ export type RecommendationActionKind =
   /** { prompt } no plan: send `prompt` as the user's chat message */
   | "ask";
 
+/**
+ * A recommendation action's id as the client sends it back: a plain word
+ * ("reschedule") or a word plus an event id ("keep:<uuid>" on conflicts).
+ */
+export function isRecommendationActionId(value: unknown): value is string {
+  return typeof value === "string" && /^[\w-]+(?::[\w-]+)?$/.test(value) && value.length <= 80;
+}
+
 export type RecommendationAction = {
   /** Stable within one recommendation, e.g. "schedule_work". */
   id: string;

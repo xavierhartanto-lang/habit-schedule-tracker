@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "What Whitespace knows" };
 
 export default function AboutYouPage() {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full max-w-[880px] lg:mx-0 mx-auto">
       <PageHeader
         title="What Whitespace knows"
         description="Everything the assistant uses to understand your life. You decide what stays."
