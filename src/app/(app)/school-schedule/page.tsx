@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "School schedule" };
 
 export default function SchoolSchedulePage() {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full max-w-[880px] lg:mx-0 mx-auto">
       <PageHeader title="School schedule" description="Your bell times. Plans never land in class." />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <SchoolScheduleContent />

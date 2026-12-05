@@ -72,6 +72,13 @@ export default function HomePage(props: PageProps<"/">) {
 }
 
 async function HomeTopFromParams({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
-  const { new: fresh } = await searchParams;
-  return <HomeTop fresh={fresh === "1"} />;
+  const { new: fresh, chat, c, ask } = await searchParams;
+  return (
+    <HomeTop
+      fresh={fresh === "1"}
+      open={chat === "1"}
+      conversation={typeof c === "string" ? c : null}
+      ask={typeof ask === "string" ? ask : null}
+    />
+  );
 }

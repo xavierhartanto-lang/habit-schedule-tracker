@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Insights" };
 
 export default function InsightsPage(props: PageProps<"/insights">) {
   return (
-    <div className="space-y-6">
+    <div className="min-w-0">
       <PageHeader title="Insights" description="What you got done this week." />
       <Suspense
         fallback={

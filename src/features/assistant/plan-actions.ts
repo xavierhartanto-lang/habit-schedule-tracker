@@ -53,7 +53,7 @@ async function run(
     const { plan, results } = await fn(user.id, planId);
     if (revalidate) {
       for (const p of PATHS) revalidatePath(p);
-      revalidatePath("/assistant", "layout");
+      revalidatePath("/", "layout");
     }
     return { ok: true, plan: toPlanView(plan), results };
   } catch (error) {

@@ -2,10 +2,11 @@
 
 import { Chat } from "@/features/assistant/chat";
 import { cn } from "@/lib/utils/cn";
-import { ArrowUpRight, Plus, Sparkles, X } from "lucide-react";
+import { Plus, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { HOME_ACT_EVENT, HOME_OPEN_EVENT, openHomeAssistant, type HomeActDetail } from "./adaptive/home-bridge";
+import { ConversationMenu, type ConversationSummary } from "./conversation-menu";
 
 type ChatProps = Omit<ComponentProps<typeof Chat>, "variant" | "active" | "mode">;
 
@@ -18,18 +19,23 @@ const ICON_BUTTON =
  * mounts the first time the sheet opens and then stays mounted, so a
  * running reply or an approval card survives closing and reopening.
  *
- * Opens from the header's AI button, from "Plan my day", and from any
- * suggestion button on Home (HOME_ACT_EVENT), which then runs inside it.
+ * Opens from the header's "Ask AI" button, the phone tab bar's center
+ * button (/?chat=1), ⌘K / Ctrl+K, "Plan my day", and any suggestion button
+ * on Home (HOME_ACT_EVENT), which then runs inside it. This is the only
+ * home of the assistant: the old /assistant page redirects here.
  */
 export function AssistantOverlay({
   chat,
   resumed,
+  conversations,
   autoOpen = false,
 }: {
   chat: ChatProps;
-  /** True when Home picked up today's conversation. */
+  /** True when Home picked up a conversation (today's, or one picked from past chats). */
   resumed: boolean;
-  /** Open on load, e.g. after "New chat" (/?new=1). */
+  /** Recent chats for the history menu. */
+  conversations: ConversationSummary[];
+  /** Open on load, e.g. after "New chat" (/?new=1) or from another page (/?chat=1). */
   autoOpen?: boolean;
 }) {
   const [open, setOpen] = useState(autoOpen);
@@ -52,11 +58,19 @@ export function AssistantOverlay({
       // A "not now" needs no sheet: the chat records it in the background.
       if (detail.chip.act.kind !== "dismiss") setOpen(true);
     };
+    // ⌘K / Ctrl+K opens the assistant from anywhere on Home.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      onOpen();
+    };
     window.addEventListener(HOME_OPEN_EVENT, onOpen);
     window.addEventListener(HOME_ACT_EVENT, onAct);
+    window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener(HOME_OPEN_EVENT, onOpen);
       window.removeEventListener(HOME_ACT_EVENT, onAct);
+      window.removeEventListener("keydown", onKey);
     };
   }, [mounted]);
 
@@ -127,7 +141,10 @@ export function AssistantOverlay({
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 pl-5 pr-2 sm:h-16 sm:pl-6 sm:pr-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <AiGlyph className="size-8" />
-            <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">Whitespace</h2>
+            <div className="min-w-0">
+              <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink">Whitespace AI</h2>
+              <p className="truncate text-[12px] leading-tight text-ink-3">Your planning assistant</p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             {resumed && (
@@ -135,14 +152,7 @@ export function AssistantOverlay({
                 <Plus className="size-[18px]" />
               </Link>
             )}
-            <Link
-              href={conversationId ? `/assistant?c=${conversationId}` : "/assistant"}
-              aria-label="Open full assistant"
-              title="Full view"
-              className={ICON_BUTTON}
-            >
-              <ArrowUpRight className="size-[18px]" />
-            </Link>
+            <ConversationMenu conversations={conversations} activeId={conversationId} buttonClassName={ICON_BUTTON} />
             <button type="button" data-close onClick={() => setOpen(false)} aria-label="Close assistant" className={ICON_BUTTON}>
               <X className="size-[18px]" />
             </button>
@@ -171,20 +181,57 @@ export function AiGlyph({ className }: { className?: string }) {
   );
 }
 
-/** Home's discreet way into the assistant: the orb, with a dot when something is waiting there. */
-export function AssistantTrigger({ waiting = false }: { waiting?: boolean }) {
+/**
+ * Home's way into the assistant: a labeled pill, so it reads as "the AI"
+ * at a glance on any screen. A dot shows when something is waiting there.
+ */
+export function AssistantTrigger({ waiting = false, className }: { waiting?: boolean; className?: string }) {
   return (
     <button
       type="button"
       onClick={openHomeAssistant}
-      aria-label={waiting ? "Open assistant, something is waiting" : "Open assistant"}
+      aria-label={waiting ? "Ask AI, something is waiting" : "Ask AI"}
       aria-haspopup="dialog"
-      className="group relative grid size-12 shrink-0 place-items-center rounded-full border border-border bg-surface shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:border-accent/40 hover:shadow-pop active:scale-95"
-    >
-      <AiGlyph className="size-9 transition-transform duration-300 group-hover:scale-105" />
-      {waiting && (
-        <span aria-hidden className="absolute right-0.5 top-0.5 size-2.5 rounded-full border-2 border-surface bg-accent-2" />
+      aria-keyshortcuts="Meta+K Control+K"
+      className={cn(
+        "brand-gradient group relative flex h-12 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-4 text-white shadow-[0_10px_28px_-10px_var(--accent)] ring-1 ring-white/15 transition-[transform,box-shadow] duration-200 hover:shadow-[0_14px_34px_-10px_var(--accent)] active:scale-95 sm:pr-3",
+        className,
       )}
+    >
+      <span className="grid size-9 place-items-center rounded-full bg-white/20">
+        <Sparkles className="size-[18px] transition-transform duration-300 group-hover:rotate-12" strokeWidth={2.2} />
+      </span>
+      <span className="text-[15px] font-semibold tracking-[-0.01em]">Ask AI</span>
+      <kbd className="ml-1 hidden rounded-md bg-white/15 px-1.5 py-0.5 font-sans text-[11px] font-medium text-white/85 pointer-fine:sm:inline-block">⌘K</kbd>
+      {waiting && (
+        <span aria-hidden className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-bg bg-accent-2" />
+      )}
+    </button>
+  );
+}
+
+/**
+ * Phones: a full-width "ask" bar under the greeting, shaped like a message
+ * box so it reads as the AI at a glance and leaves the greeting the full width.
+ */
+export function AssistantBar({ waiting = false, className }: { waiting?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={openHomeAssistant}
+      aria-label={waiting ? "Ask AI, something is waiting" : "Ask AI"}
+      aria-haspopup="dialog"
+      className={cn(
+        "group flex h-14 w-full items-center gap-3 rounded-2xl border border-accent/25 bg-surface pl-2 pr-4 text-left shadow-card transition-[transform,border-color] duration-150 active:scale-[0.98] dark:border-accent/35",
+        className,
+      )}
+    >
+      <AiGlyph className="size-10" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold leading-tight text-ink">Ask AI</span>
+        <span className="block truncate text-[12.5px] leading-tight text-ink-3">Plan, move or add anything</span>
+      </span>
+      {waiting && <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-accent-2" />}
     </button>
   );
 }

@@ -7,7 +7,7 @@ import { deleteTemplate, insertTemplate, setTemplateActive, updateTemplate } fro
 import type { ActionResult } from "@/features/shared/action-result";
 import { runAction } from "@/features/shared/run-action";
 
-const PATHS = ["/", "/automations", "/assistant"];
+const PATHS = ["/", "/automations"];
 
 export async function saveAutomation(form: unknown): Promise<ActionResult> {
   return runAction(PATHS, async (userId) => {

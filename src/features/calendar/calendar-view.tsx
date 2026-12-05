@@ -313,11 +313,11 @@ function Legend() {
   return (
     <div className="flex items-center gap-3 text-[12px] text-ink-3">
       <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-4 rounded-sm border-l-[3px] border-[var(--area-slate)] bg-[var(--area-slate-soft)]" />
+        <span aria-hidden className="inline-block h-3.5 w-5 rounded-[4px] border border-l-[3px] border-[var(--area-slate)]/40 border-l-[var(--area-slate)] bg-[var(--area-slate-soft)]" />
         <Lock className="size-3" /> Fixed
       </span>
       <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-4 rounded-sm border border-dashed border-[var(--area-slate)]" />
+        <span aria-hidden className="inline-block h-3.5 w-5 rounded-[4px] border border-dashed border-[var(--area-slate)]" />
         <MoveVertical className="size-3" /> Flexible
       </span>
       <span className="hidden items-center gap-1 sm:flex">

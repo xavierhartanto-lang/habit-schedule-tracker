@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Tasks" };
 
 export default function TasksPage() {
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full max-w-[880px] lg:mx-0 mx-auto">
       <PageHeader title="Tasks" description="Things to get done. Separate from your calendar, sorted your way." />
       <Suspense
         fallback={
