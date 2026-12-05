@@ -19,6 +19,7 @@ import type { Clarify, PlanView } from "@/features/assistant/plan-types";
 import { plannerResultBlock, type PlannerKnowledge } from "@/lib/assistant/planner-prompt";
 import { getPlan, setPlanMessage, toPlanView } from "@/lib/db/plans";
 import { NotFoundError } from "@/lib/db/client";
+import { isRecommendationActionId } from "@/features/proactive/types";
 import { isUuid } from "@/lib/domain/context-items";
 import { fallbackReply } from "@/features/assistant/fallback-reply";
 import { proposeCatchUpFor, proposeDailyPlanFor, proposeFromRecommendationFor } from "@/features/proactive/server/service";
@@ -94,7 +95,7 @@ function parseProactive(raw: unknown): ChatProactive | undefined {
   const p = raw as Record<string, unknown>;
   if (p.kind === "daily_plan") return { kind: "daily_plan" };
   if (p.kind === "catch_up") return { kind: "catch_up" };
-  if (p.kind === "recommendation" && isUuid(p.id) && typeof p.actionId === "string" && /^[\w-]{1,60}$/.test(p.actionId)) {
+  if (p.kind === "recommendation" && isUuid(p.id) && isRecommendationActionId(p.actionId)) {
     return { kind: "recommendation", id: p.id, actionId: p.actionId };
   }
   return undefined;
