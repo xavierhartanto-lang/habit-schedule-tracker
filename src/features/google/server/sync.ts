@@ -16,6 +16,7 @@ import { DataValidationError } from "@/lib/db/client";
 import { GoogleAuthError, getGoogleConfig } from "@/lib/google/api";
 import { accessToken, clientFromToken } from "./client";
 import { mapGoogleEvent, staleIds, syncWindow, type ImportedEvent } from "@/lib/google/map";
+import { mirrorPlansToGoogle } from "./mirror";
 
 /**
  * One-way sync, Google → Whitespace. Each run:
@@ -24,7 +25,8 @@ import { mapGoogleEvent, staleIds, syncWindow, type ImportedEvent } from "@/lib/
  *    (the unique external key means re-running never duplicates),
  * 3. deletes imported events that are gone from Google, and events from
  *    calendars the user turned off.
- * Nothing is ever written to Google.
+ * Then, when the user turned it on, copies Whitespace's own blocks into
+ * their main Google calendar (./mirror). The import skips those copies.
  */
 
 /** How long a sync counts as fresh for the automatic background sync. */
@@ -101,6 +103,8 @@ export async function syncGoogleCalendar(
     }
 
     await updateGoogleConnection(userId, { last_synced_at: now.toISOString(), last_sync_error: null, sync_started_at: null });
+    // Its own errors are saved for Settings; they never fail the import.
+    await mirrorPlansToGoogle(userId, { force: true, now }).catch((e) => console.error("[google-mirror]", e));
     return { status: "synced", imported, removed };
   } catch (e) {
     const message =

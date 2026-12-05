@@ -18,5 +18,8 @@ export type GoogleStatus =
       canSend: boolean;
       lastSyncedAt: string | null;
       lastError: string | null;
+      /** Whitespace blocks are copied into Google. Null = needs the 20261209000000 update. */
+      mirrorPlans: boolean | null;
+      mirrorError: string | null;
       calendars: GoogleCalendarChoice[];
     };

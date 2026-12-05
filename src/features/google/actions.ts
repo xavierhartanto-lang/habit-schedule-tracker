@@ -7,7 +7,9 @@ import {
   deleteGoogleConnection,
   deleteImportedEvents,
   getGoogleConnection,
+  MIRROR_MIGRATION_MISSING,
   setImportedEventsArea,
+  updateGoogleConnection,
   updateGoogleCalendar,
 } from "@/lib/db/google";
 import { isUuid } from "@/lib/domain/context-items";
@@ -16,6 +18,7 @@ import { decryptToken } from "@/lib/google/crypto";
 import type { ActionResult } from "@/features/shared/action-result";
 import { PLANNING_PATHS, runAction } from "@/features/shared/run-action";
 import { syncGoogleCalendar } from "./server/sync";
+import { clearMirrorCopies, mirrorPlansToGoogle } from "./server/mirror";
 
 /**
  * Google Calendar import actions. Connecting happens through
@@ -57,6 +60,8 @@ export async function autoSyncGoogle(): Promise<{ changed: boolean }> {
   if (!user) return { changed: false };
   try {
     const r = await syncGoogleCalendar(user.id);
+    // Between imports, keep Google's copy of today's plan current.
+    if (r.status === "fresh") await mirrorPlansToGoogle(user.id).catch(() => undefined);
     if (r.status !== "synced") return { changed: false };
     revalidate();
     return { changed: r.imported > 0 || r.removed > 0 };
@@ -89,11 +94,42 @@ export async function setGoogleCalendarArea(id: string, lifeAreaId: string | nul
   });
 }
 
+/**
+ * "Show my plans in Google Calendar". On copies Whitespace's blocks into
+ * the main Google calendar now; off removes every copy it made.
+ */
+export async function setMirrorPlans(on: boolean): Promise<ActionResult & { summary?: string }> {
+  const user = await getSessionUser();
+  if (!user) return { ok: false, error: "Sign in first." };
+  try {
+    const conn = await getGoogleConnection(user.id);
+    if (!conn) return { ok: false, error: "Google Calendar isn't connected." };
+    if (conn.mirror_plans === undefined) return { ok: false, error: MIRROR_MIGRATION_MISSING };
+    if (on && !conn.can_write) return { ok: false, error: "Reconnect Google Calendar first, so Whitespace can add events." };
+    await updateGoogleConnection(user.id, { mirror_plans: on, mirror_error: null, mirror_synced_at: null });
+    revalidatePath("/settings");
+    if (!on) {
+      const removed = await clearMirrorCopies(user.id, conn);
+      return { ok: true, summary: removed ? `Removed ${removed} Whitespace block${removed === 1 ? "" : "s"} from Google.` : "Turned off." };
+    }
+    const r = await mirrorPlansToGoogle(user.id, { force: true });
+    if (r.status === "error") return { ok: false, error: r.error };
+    const n = r.status === "mirrored" ? r.added + r.changed : 0;
+    return { ok: true, summary: n ? `Added ${n} Whitespace block${n === 1 ? "" : "s"} to Google Calendar.` : "On. New plans will show up in Google." };
+  } catch (e) {
+    if (e instanceof DataValidationError) return { ok: false, error: e.message };
+    console.error("[google-mirror-toggle]", e);
+    return { ok: false, error: "Couldn't change that. Try again in a moment." };
+  }
+}
+
 /** Disconnects Google: forgets the tokens and removes every imported event. */
 export async function disconnectGoogle(): Promise<ActionResult> {
   return runAction(PATHS, async (userId) => {
     const conn = await getGoogleConnection(userId);
     const config = getGoogleConfig();
+    // Take Whitespace's copies out of Google while we still can.
+    if (conn?.mirror_plans) await clearMirrorCopies(userId, conn).catch((e) => console.error("[google-mirror-clear]", e));
     if (conn && config) {
       const token = decryptToken(conn.refresh_token, config.clientSecret);
       if (token) await revokeToken(token);

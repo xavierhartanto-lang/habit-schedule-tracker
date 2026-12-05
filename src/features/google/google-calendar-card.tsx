@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils/cn";
 import { CalendarSync, Check, RefreshCw, TriangleAlert, Unplug } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
-import { disconnectGoogle, setGoogleCalendarArea, setGoogleCalendarSelected, syncGoogleNow } from "./actions";
+import { disconnectGoogle, setGoogleCalendarArea, setGoogleCalendarSelected, setMirrorPlans, syncGoogleNow } from "./actions";
 import { GOOGLE_RETURN_MESSAGES } from "./constants";
 import type { GoogleCalendarChoice, GoogleStatus } from "./types";
 
@@ -163,6 +163,8 @@ function Connected({
         </p>
       )}
 
+      <MirrorRow status={status} disabled={disabled || pending} onRun={run} />
+
       <div>
         <p className="mb-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">Calendars to import</p>
         {status.calendars.length === 0 ? (
@@ -251,5 +253,55 @@ function CalendarRow({
         </Select>
       )}
     </li>
+  );
+}
+
+/** Whitespace → Google: copies of Whitespace's blocks, so Google's phone widget shows them. */
+function MirrorRow({
+  status,
+  disabled,
+  onRun,
+}: {
+  status: Extract<GoogleStatus, { state: "connected" }>;
+  disabled: boolean;
+  onRun: (fn: () => Promise<{ ok: boolean; error?: string; summary?: string }>) => void;
+}) {
+  const on = status.mirrorPlans === true;
+  const unavailable = status.mirrorPlans === null || !status.canWrite;
+  return (
+    <div className="rounded-xl bg-surface-2 px-4 py-3">
+      <label className={cn("flex items-start gap-3", unavailable ? "cursor-not-allowed" : "cursor-pointer")}>
+        <span className="relative mt-0.5 inline-flex shrink-0">
+          <input
+            type="checkbox"
+            className="peer sr-only"
+            checked={on}
+            disabled={disabled || unavailable}
+            onChange={(e) => {
+              const next = e.target.checked;
+              onRun(() => setMirrorPlans(next));
+            }}
+          />
+          <span className="h-5 w-9 rounded-full bg-border-strong transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-focus peer-disabled:opacity-50" />
+          <span className="pointer-events-none absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out peer-checked:translate-x-4" />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-ink">Show my plans in Google Calendar</span>
+          <span className="block text-[12.5px] leading-snug text-ink-3">
+            {status.mirrorPlans === null
+              ? "Needs the database update 20261209000000. Run it in Supabase, then refresh."
+              : !status.canWrite
+                ? "Reconnect Google first, so Whitespace can add events."
+                : "Study blocks and plans appear in your main Google calendar, so its phone widget shows them. No extra reminders."}
+          </span>
+        </span>
+      </label>
+      {on && status.mirrorError && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12.5px] text-danger">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+          {status.mirrorError}
+        </p>
+      )}
+    </div>
   );
 }

@@ -199,7 +199,7 @@ export function sendGmailMessage(accessToken: string, email: OutgoingEmail): Pro
 }
 
 const EVENT_FIELDS =
-  "id,status,htmlLink,summary,description,location,eventType,start,end,attendees(self,responseStatus,resource),recurringEventId,organizer(self),guestsCanModify,recurrence";
+  "id,status,htmlLink,summary,description,location,eventType,start,end,attendees(self,responseStatus,resource),recurringEventId,organizer(self),guestsCanModify,recurrence,extendedProperties";
 
 const eventUrl = (calendarId: string, eventId: string, query = "") =>
   `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${query}`;
@@ -219,6 +219,44 @@ export function patchEvent(accessToken: string, calendarId: string, eventId: str
     method: "PATCH",
     body,
   });
+}
+
+/** Adds an event with the given id. Google answers 409 when that id was used before. */
+export function insertEvent(accessToken: string, calendarId: string, body: Record<string, unknown>): Promise<GoogleEvent> {
+  return call<GoogleEvent>(
+    accessToken,
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?sendUpdates=none&fields=${encodeURIComponent(EVENT_FIELDS)}`,
+    { method: "POST", body },
+  );
+}
+
+/** Events in the window carrying a private property (Whitespace's own copies). */
+export async function listEventsWithPrivateProperty(
+  accessToken: string,
+  calendarId: string,
+  property: string,
+  window: { from: Date; to: Date },
+): Promise<GoogleEvent[]> {
+  const items: GoogleEvent[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      singleEvents: "true",
+      timeMin: window.from.toISOString(),
+      timeMax: window.to.toISOString(),
+      maxResults: "250",
+      privateExtendedProperty: property,
+      fields: `nextPageToken,items(${EVENT_FIELDS})`,
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const page = await get<{ items?: GoogleEvent[]; nextPageToken?: string }>(
+      accessToken,
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+    );
+    items.push(...(page.items ?? []));
+    pageToken = page.nextPageToken;
+  } while (pageToken && items.length < MAX_EVENTS_PER_CALENDAR);
+  return items;
 }
 
 /** Every occurrence of a repeating event in the window. */

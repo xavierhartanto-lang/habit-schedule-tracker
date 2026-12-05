@@ -25,6 +25,7 @@ import { PlannerApiSchema, fromApiWire, validatePlannerOutput, type Draft, type 
 import { formatFactTitle, type NamingContext } from "@/lib/assistant/naming";
 import { PLANNER_SYSTEM_PROMPT } from "@/lib/assistant/planner-prompt";
 import { BREAKDOWN_SYSTEM_PROMPT, BreakdownWireSchema, type BreakdownWire } from "@/lib/assistant/breakdown";
+import { CAPTURE_SYSTEM_PROMPT, CaptureWireSchema, type CaptureWire } from "@/lib/assistant/capture";
 import { BRIEFING_SYSTEM_PROMPT, BriefingWireSchema, type BriefingWire } from "@/lib/insights/briefing-ai";
 
 /**
@@ -275,6 +276,57 @@ export async function summarizeWeek(input: { prompt: string; signal?: AbortSigna
   if (response.stop_reason === "refusal") throw new AiError("refused");
   if (response.stop_reason === "max_tokens" || response.parsed_output == null) {
     throw new AiError("invalid_output", { message: `Briefing unusable (stop_reason=${response.stop_reason})` });
+  }
+  return response.parsed_output;
+}
+
+export type CaptureInput =
+  | { kind: "image"; mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; base64: string }
+  | { kind: "pdf"; base64: string }
+  | { kind: "text"; text: string };
+
+/**
+ * Snap to plan: reads a photo, PDF or shared text into plan items.
+ * The caller validates them (validateCapture). Never writes anything.
+ */
+export async function readCapture(input: {
+  capture: CaptureInput;
+  /** "Today is Friday, 2026-12-04 (America/Los_Angeles)." */
+  today: string;
+  note?: string;
+  signal?: AbortSignal;
+}): Promise<CaptureWire> {
+  const { client, model } = getAiClient();
+  const c = input.capture;
+  const source: Anthropic.Beta.BetaContentBlockParam =
+    c.kind === "image"
+      ? { type: "image", source: { type: "base64", media_type: c.mediaType, data: c.base64 } }
+      : c.kind === "pdf"
+        ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: c.base64 } }
+        : { type: "text", text: `<shared>\n${c.text}\n</shared>` };
+  const ask = [input.today, input.note ? `The student says: ${input.note}` : "", "List what to plan."].filter(Boolean).join("\n");
+  let response;
+  try {
+    response = await client.beta.messages.parse(
+      {
+        model,
+        max_tokens: 8_000,
+        output_config: { effort: "low", format: zodOutputFormat(CaptureWireSchema) },
+        system: [{ type: "text", text: CAPTURE_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+        messages: [{ role: "user", content: [source, { type: "text", text: ask }] }],
+        ...fallbackParams(model),
+      },
+      { signal: input.signal },
+    );
+  } catch (error) {
+    if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) {
+      throw new AiError("invalid_output", { cause: error });
+    }
+    throw toAiError(error);
+  }
+  if (response.stop_reason === "refusal") throw new AiError("refused");
+  if (response.stop_reason === "max_tokens" || response.parsed_output == null) {
+    throw new AiError("invalid_output", { message: `Capture unusable (stop_reason=${response.stop_reason})` });
   }
   return response.parsed_output;
 }

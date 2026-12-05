@@ -19,6 +19,8 @@ export async function getGoogleStatus(userId: string): Promise<GoogleStatus> {
       canSend: conn.can_send === true,
       lastSyncedAt: conn.last_synced_at,
       lastError: conn.last_sync_error,
+      mirrorPlans: conn.mirror_plans === undefined ? null : conn.mirror_plans,
+      mirrorError: conn.mirror_error ?? null,
       calendars: calendars.map((c) => ({
         id: c.id,
         name: c.name,

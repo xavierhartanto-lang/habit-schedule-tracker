@@ -296,6 +296,10 @@ export type GoogleConnectionRow = Timestamps & {
   can_write?: boolean;
   /** Granted gmail.send (20261204000000). Optional until that migration has run. */
   can_send?: boolean;
+  /** Copy Whitespace blocks into Google (20261209000000). Optional until that migration has run. */
+  mirror_plans?: boolean;
+  mirror_synced_at?: string | null;
+  mirror_error?: string | null;
 };
 
 export type GoogleCalendarRow = Timestamps & {
