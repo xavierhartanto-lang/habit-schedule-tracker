@@ -166,6 +166,7 @@ export function TimeGrid({
                       timeZone={timeZone}
                       conflict={conflicts.has(p.occ.key)}
                       heightMin={p.endMin - p.startMin}
+                      narrow={compact && p.columns > 1}
                       onSelect={onSelect}
                       style={{
                         top: top + 1,

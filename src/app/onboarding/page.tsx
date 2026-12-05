@@ -1,7 +1,7 @@
 import { Brand } from "@/components/shell/brand";
 import { TimeZoneSync } from "@/components/shell/timezone-sync";
 import { Chat } from "@/features/assistant/chat";
-import { CONTEXT_REVIEW_HREF } from "@/features/assistant/context-panel";
+
 import { ChatPageState, ChatSkeleton } from "@/features/assistant/page-states";
 import { loadOnboardingPage } from "@/features/assistant/server/load";
 import { FinishButton } from "@/features/onboarding/finish-button";
@@ -187,7 +187,7 @@ function Progress({
         </p>
         <p className="mt-1.5 text-[12px] leading-relaxed text-ink-3">
           Nothing is saved until you tap Save. Review or edit everything later in{" "}
-          <Link href={CONTEXT_REVIEW_HREF} className="font-medium text-accent-ink hover:underline">
+          <Link href="/about-you" className="font-medium text-accent-ink hover:underline">
             What Whitespace knows
           </Link>
           .

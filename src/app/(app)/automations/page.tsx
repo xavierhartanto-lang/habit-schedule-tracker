@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Automations" };
 
 export default function AutomationsPage() {
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-8">
+    <div className="w-full max-w-[880px] lg:mx-0 mx-auto">
       <PageHeader
         keepDescriptionOnPhone
         title="Automations"

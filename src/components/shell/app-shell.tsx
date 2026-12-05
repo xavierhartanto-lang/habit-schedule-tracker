@@ -16,7 +16,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         }
       />
       <MobileTopBar />
-      <main className="mx-auto w-full max-w-6xl lg:max-w-[1360px] px-4 pb-[calc(var(--tabbar-h)+2.5rem)] pt-6 sm:px-6 lg:px-4 lg:pb-3 lg:pt-3 has-[[data-fullbleed]]:max-w-none has-[[data-fullbleed]]:p-0">
+      <main className="mx-auto w-full max-w-6xl lg:max-w-[1360px] px-4 pb-[calc(var(--tabbar-h)+2.5rem)] pt-6 sm:px-6 lg:px-4 lg:pb-3 lg:pt-3">
         {children}
       </main>
       <MobileTabBar />

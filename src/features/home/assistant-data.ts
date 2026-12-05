@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { isAiConfigured } from "@/lib/ai/config";
-import { listConversations } from "@/lib/db/conversations";
+import { getConversation, listConversations } from "@/lib/db/conversations";
 import { listMessages } from "@/lib/db/messages";
 import { listPlansForConversation, toPlanView } from "@/lib/db/plans";
 import { getProfile } from "@/lib/db/profiles";
@@ -19,6 +19,7 @@ import {
 } from "@/lib/scheduling/zoned";
 import { dueParts } from "@/lib/domain/tasks";
 import { toChatMessage, type ChatMessage } from "@/features/assistant/types";
+import type { ConversationSummary } from "./conversation-menu";
 import { LOOKAHEAD_DAYS, loadHomeData } from "./home-data";
 import { loadHomeIntel } from "./home-intel";
 import type { HomeProactive } from "./proactive";
@@ -37,9 +38,11 @@ export type HomeAssistantData =
       state: "ready";
       aiConfigured: boolean;
       opening: Opening;
-      /** Today's assistant conversation, so Home picks up where the user left off. */
+      /** Today's assistant conversation (or the one ?c= asked for), so Home picks up where the user left off. */
       conversationId: string | null;
       messages: ChatMessage[];
+      /** Recent assistant conversations, newest first, for the sheet's history menu. */
+      conversations: ConversationSummary[];
       timeZone: string;
       /** "YYYY-MM-DD" in the user's time zone. */
       todayKey: string;
@@ -52,8 +55,13 @@ const RESUME_MESSAGES = 40;
 const weekdayName = (key: string) => formatDateKey(key, { weekday: "long" });
 const shortDate = (key: string) => formatDateKey(key, { month: "short", day: "numeric" });
 
-/** Cached per request: the header and the assistant sheet both read it. */
-export const loadHomeAssistant = cache(async (): Promise<HomeAssistantData> => {
+const HISTORY = 20;
+
+/**
+ * Cached per request: the header and the assistant sheet both read it.
+ * `requested` is a past conversation to reopen (Home's ?c=), already checked to be a UUID.
+ */
+export const loadHomeAssistant = cache(async (requested: string | null = null): Promise<HomeAssistantData> => {
   const { ctx, events, openTasks, error } = await loadHomeData();
   const now = new Date();
   const hour = Math.floor(minutesInZone(now, ctx.timeZone) / 60);
@@ -65,7 +73,7 @@ export const loadHomeAssistant = cache(async (): Promise<HomeAssistantData> => {
   const aiConfigured = isAiConfigured();
   const [profile, conversations, intel] = await Promise.all([
     getProfile(ctx.userId).catch(() => null),
-    listConversations(ctx.userId, { kind: "assistant", limit: 1 }).catch(() => []),
+    listConversations(ctx.userId, { kind: "assistant", limit: HISTORY }).catch(() => []),
     // Shared with the adaptive rail; the engine runs once per page load.
     loadHomeIntel(),
   ]);
@@ -124,8 +132,17 @@ export const loadHomeAssistant = cache(async (): Promise<HomeAssistantData> => {
   // ---- Resume today's conversation, if there is one ----
   let conversationId: string | null = null;
   let messages: ChatMessage[] = [];
-  const latest = conversations[0];
-  if (latest && dateKeyInZone(new Date(latest.lastMessageAt), tz) === today) {
+  // A conversation picked from the history menu; else today's, if there is one.
+  let latest: (typeof conversations)[number] | undefined = conversations[0];
+  if (requested) {
+    const picked =
+      conversations.find((c) => c.id === requested) ??
+      (await getConversation(ctx.userId, requested).catch(() => null));
+    latest = picked?.kind === "assistant" ? picked : undefined;
+  } else if (latest && dateKeyInZone(new Date(latest.lastMessageAt), tz) !== today) {
+    latest = undefined;
+  }
+  if (latest) {
     try {
       const [rows, plans] = await Promise.all([
         listMessages(ctx.userId, latest.id, { limit: RESUME_MESSAGES }),
@@ -141,5 +158,17 @@ export const loadHomeAssistant = cache(async (): Promise<HomeAssistantData> => {
     }
   }
 
-  return { state: "ready", aiConfigured, opening, conversationId, messages, timeZone: tz, todayKey: today, proactive };
+  const history: ConversationSummary[] = conversations.map((c) => ({ id: c.id, title: c.title, lastMessageAt: c.lastMessageAt }));
+
+  return {
+    state: "ready",
+    aiConfigured,
+    opening,
+    conversationId,
+    messages,
+    conversations: history,
+    timeZone: tz,
+    todayKey: today,
+    proactive,
+  };
 });

@@ -33,7 +33,7 @@ export function ChatPageState({
       title: "Conversation not found",
       body: "It may have been deleted.",
       action: (
-        <Link href="/assistant" className={buttonClasses("secondary", "sm")}>
+        <Link href="/?new=1" className={buttonClasses("secondary", "sm")}>
           Start a new one
         </Link>
       ),

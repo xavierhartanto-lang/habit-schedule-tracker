@@ -20,6 +20,7 @@ export function EventBlock({
   conflict,
   style,
   heightMin,
+  narrow = false,
   onSelect,
 }: {
   occ: Occurrence;
@@ -28,6 +29,13 @@ export function EventBlock({
   conflict: boolean;
   style: React.CSSProperties;
   heightMin: number;
+  /**
+   * Sharing a week-view column with an overlapping event. The name gets the
+   * room: it wraps instead of truncating to "Ten…", the kind icons step
+   * aside (the edge style already says fixed or flexible), and the time
+   * shows just the start.
+   */
+  narrow?: boolean;
   onSelect: (o: Occurrence) => void;
 }) {
   const e = occ.event;
@@ -35,6 +43,7 @@ export function EventBlock({
   const fixed = e.kind === "fixed";
   const short = heightMin <= 45;
   const time = `${formatTimeInZone(occ.start, timeZone)} – ${formatTimeInZone(occ.end, timeZone)}`;
+  const titleLines = narrow ? (heightMin >= 75 ? "line-clamp-3" : heightMin > 45 ? "line-clamp-2" : "truncate") : "truncate";
 
   return (
     <button
@@ -57,18 +66,30 @@ export function EventBlock({
       aria-label={`${e.title}, ${time}, ${fixed ? "fixed" : "flexible"}${occ.recurring ? ", repeats" : ""}${conflict ? ", overlaps another event" : ""}`}
     >
       <span className="flex items-start gap-1">
-        <span className={cn("min-w-0 flex-1 truncate text-[12px] font-medium leading-tight text-ink", short && "text-[11px]")}>
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-[12px] font-medium leading-tight text-ink",
+            titleLines,
+            narrow && "break-words",
+            short && "text-[11px]",
+          )}
+        >
           {e.title}
         </span>
         {conflict && <TriangleAlert className="mt-px size-3 shrink-0 text-danger" aria-label="Overlaps another event" />}
-        {occ.recurring && <Repeat className="mt-px size-3 shrink-0 text-ink-3" aria-label="Repeats" />}
-        {fixed ? (
-          <Lock className="mt-px size-3 shrink-0 text-ink-3" aria-label="Fixed" />
-        ) : (
-          <MoveVertical className="mt-px size-3 shrink-0 text-ink-3" aria-label="Flexible" />
-        )}
+        {!narrow && occ.recurring && <Repeat className="mt-px size-3 shrink-0 text-ink-3" aria-label="Repeats" />}
+        {!narrow &&
+          (fixed ? (
+            <Lock className="mt-px size-3 shrink-0 text-ink-3" aria-label="Fixed" />
+          ) : (
+            <MoveVertical className="mt-px size-3 shrink-0 text-ink-3" aria-label="Flexible" />
+          ))}
       </span>
-      {!short && <span className="mt-0.5 block truncate text-[11px] leading-tight text-ink-3">{time}</span>}
+      {!short && (
+        <span className="mt-0.5 block truncate text-[11px] leading-tight text-ink-3">
+          {narrow ? formatTimeInZone(occ.start, timeZone) : time}
+        </span>
+      )}
     </button>
   );
 }
