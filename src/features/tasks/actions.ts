@@ -2,15 +2,16 @@
 
 import { DataValidationError } from "@/lib/db/client";
 import { markPastSessionsDone } from "@/lib/db/events";
-import { createSteps, createTask, deleteTask, getTask, letTaskPass, listOpenTasks, restoreTaskSnapshot, setTaskStatus, snapshotTask, updateTask, type TaskAnswerSnapshot } from "@/lib/db/tasks";
+import { createSteps, createTask, deleteTask, getTask, letTaskPass, listOpenTasks, listTasks, restoreTaskSnapshot, setTaskStatus, snapshotTask, updateTask, type TaskAnswerSnapshot } from "@/lib/db/tasks";
 import { getSessionUser } from "@/lib/auth/session";
 import { AiError } from "@/lib/ai/errors";
 import { suggestBreakdown } from "@/lib/ai/service";
 import { buildBreakdownPrompt, finishBreakdown, MAX_STEPS, MIN_STEPS, type ProposedStep } from "@/lib/assistant/breakdown";
 import { shortDate } from "@/lib/assistant/dates";
 import { dateKeyInZone } from "@/lib/scheduling/zoned";
-import { validateTaskForm } from "@/lib/domain/tasks";
-import type { TaskStatus } from "@/lib/domain/types";
+import { dueBucket, validateTaskForm } from "@/lib/domain/tasks";
+import type { TaskFinish } from "@/lib/celebrate/finish";
+import type { Task, TaskStatus } from "@/lib/domain/types";
 import type { ActionResult } from "@/features/shared/action-result";
 import { profileTimeZone } from "@/features/shared/profile-tz";
 import { PLANNING_PATHS, runAction } from "@/features/shared/run-action";
@@ -30,13 +31,47 @@ export async function saveTask(id: string | null, form: unknown): Promise<Action
   });
 }
 
-export async function setTaskDone(id: string, done: boolean): Promise<ActionResult> {
+export async function setTaskDone(id: string, done: boolean): Promise<ActionResult & { finish?: TaskFinish }> {
   const status: TaskStatus = done ? "done" : "todo";
-  return runAction(PATHS, async (userId) => {
-    await setTaskStatus(userId, id, status, await profileTimeZone(userId));
+  let finish: TaskFinish | undefined;
+  const r = await runAction(PATHS, async (userId) => {
+    const timeZone = await profileTimeZone(userId);
+    const before = done ? await getTask(userId, id).catch(() => null) : null;
+    await setTaskStatus(userId, id, status, timeZone);
     // Plan vs reality: finishing the task means its past sessions happened. Never blocks the check-off.
     if (done) await markPastSessionsDone(userId, id).catch((e) => console.error("[tasks] session outcomes not recorded", e));
+    if (before && before.status !== "done") finish = await finishInfo(userId, before, timeZone).catch(() => undefined);
   });
+  return r.ok ? { ...r, finish } : r;
+}
+
+/**
+ * What the celebration needs to know right after a check-off: was it the last
+ * step of a bigger task, or the last thing due today? Best effort: a failed
+ * read just means a smaller celebration, never a failed check-off.
+ */
+async function finishInfo(userId: string, task: Task, timeZone: string): Promise<TaskFinish> {
+  const day = dateKeyInZone(new Date(), timeZone);
+  const repeats = !!task.repeat && !task.parentTaskId;
+  const all = await listTasks(userId);
+  const doneToday = (t: Task) => t.status === "done" && !!t.completedAt && dateKeyInZone(new Date(t.completedAt), timeZone) === day;
+  const isThis = (t: Task) => t.id === task.id;
+  // "Today's list": one-time tasks due today, open or finished today. Steps count too.
+  const today = all.filter((t) => !t.repeat && dueBucket(t, day, timeZone) === "today" && (t.status !== "done" || doneToday(t) || isThis(t)));
+  const parentId = task.parentTaskId ?? null;
+  const parent = parentId ? await getTask(userId, parentId).catch(() => null) : null;
+  const steps = parentId ? all.filter((t) => t.parentTaskId === parentId) : [];
+  return {
+    id: task.id,
+    title: task.title,
+    priority: task.priority,
+    repeats,
+    parent: parent ? { id: parent.id, title: parent.title, steps: steps.length, stepsLeft: steps.filter((t) => t.status !== "done" && !isThis(t)).length } : null,
+    dueToday: !repeats && today.some(isThis),
+    dueTodayLeft: today.filter((t) => t.status !== "done" && !isThis(t)).length,
+    dueTodayTotal: today.length,
+    day,
+  };
 }
 
 /**
@@ -48,19 +83,22 @@ export async function setTaskDone(id: string, done: boolean): Promise<ActionResu
 export async function answerDidYouDoIt(
   id: string,
   did: boolean,
-): Promise<{ ok: true; undo: TaskAnswerSnapshot } | { ok: false; error: string }> {
+): Promise<{ ok: true; undo: TaskAnswerSnapshot; finish?: TaskFinish } | { ok: false; error: string }> {
   let undo: TaskAnswerSnapshot | null = null;
+  let finish: TaskFinish | undefined;
   const r = await runAction(PATHS, async (userId) => {
     const timeZone = await profileTimeZone(userId);
     undo = await snapshotTask(userId, id);
     if (did) {
+      const before = await getTask(userId, id).catch(() => null);
       await setTaskStatus(userId, id, "done", timeZone);
+      if (before) finish = await finishInfo(userId, before, timeZone).catch(() => undefined);
       await markPastSessionsDone(userId, id).catch((e) => console.error("[tasks] session outcomes not recorded", e));
     } else {
       await letTaskPass(userId, id, timeZone);
     }
   });
-  return r.ok && undo ? { ok: true, undo } : { ok: false, error: r.ok ? "Could not save. Try again in a moment." : r.error };
+  return r.ok && undo ? { ok: true, undo, finish } : { ok: false, error: r.ok ? "Could not save. Try again in a moment." : r.error };
 }
 
 export async function undoDidYouDoIt(snapshot: TaskAnswerSnapshot): Promise<ActionResult> {
