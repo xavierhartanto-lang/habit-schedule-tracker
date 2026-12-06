@@ -5,6 +5,8 @@ import type { TaskAnswerSnapshot } from "@/lib/db/tasks";
 import { cn } from "@/lib/utils/cn";
 import { useState, useTransition } from "react";
 import { answerDidYouDoIt, undoDidYouDoIt } from "./actions";
+import { celebrate, dismissCelebration } from "@/features/celebrate/celebrate";
+import { taskFinishRequests } from "@/lib/celebrate/finish";
 
 /**
  * A task whose due date passed is a question, not a failure: "Did you do it?"
@@ -25,6 +27,7 @@ export function DidYouDoIt({ tasks, className }: { tasks: CheckInTask[]; classNa
       setError(null);
       const r = await answerDidYouDoIt(t.id, did);
       if (!r.ok) return setError(r.error);
+      if (did && r.finish) celebrate(taskFinishRequests(r.finish, "checkin"));
       setAnswered((a) => ({ ...a, [t.id]: { did, undo: r.undo } }));
     });
 
@@ -33,6 +36,7 @@ export function DidYouDoIt({ tasks, className }: { tasks: CheckInTask[]; classNa
       const a = answered[t.id];
       if (!a) return;
       setError(null);
+      dismissCelebration();
       const r = await undoDidYouDoIt(a.undo);
       if (!r.ok) return setError(r.error);
       setAnswered((prev) => {

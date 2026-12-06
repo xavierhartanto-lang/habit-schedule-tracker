@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils/cn";
 import { Check } from "lucide-react";
 import { useState, useTransition } from "react";
 import { recordSessionOutcome } from "@/features/sessions/actions";
+import { celebrate, dismissCelebration } from "@/features/celebrate/celebrate";
 
 const CHOICES: { value: SessionOutcome; label: string; done: string }[] = [
   { value: "done", label: "Done", done: "Done" },
@@ -17,7 +18,7 @@ const CHOICES: { value: SessionOutcome; label: string; done: string }[] = [
  * a fact only (plan vs reality); it never moves anything. A missed session
  * gets a "find another slot" suggestion from the engine on the next load.
  */
-export function SessionOutcomeChips({ id, outcome }: { id: string; outcome: SessionOutcome | null }) {
+export function SessionOutcomeChips({ id, outcome, title }: { id: string; outcome: SessionOutcome | null; title?: string }) {
   const [value, setValue] = useState<SessionOutcome | null>(outcome);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +34,9 @@ export function SessionOutcomeChips({ id, outcome }: { id: string; outcome: Sess
       if (!r.ok) {
         setValue(before);
         setError(r.error);
-      }
+      } else if (next === "done" && before !== "done") {
+        celebrate({ kind: "session_done", title: title ?? "Work session" });
+      } else if (before === "done") dismissCelebration();
     });
   };
 

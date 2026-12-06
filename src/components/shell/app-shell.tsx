@@ -4,6 +4,7 @@ import { Sidebar } from "./sidebar";
 import { SidebarAccount, SidebarAccountSkeleton } from "./sidebar-account";
 import { GoogleSync } from "./google-sync";
 import { TimeZoneSync } from "./timezone-sync";
+import { CelebrationLayer } from "@/features/celebrate/celebration-layer";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -22,6 +23,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileTabBar />
       <TimeZoneSync />
       <GoogleSync />
+      <CelebrationLayer />
     </div>
   );
 }

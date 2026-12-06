@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils/cn";
 import { Flag, PenLine, Plus, Target, Trash2 } from "lucide-react";
 import { useOptimistic, useState, useTransition } from "react";
 import { removeGoalById, saveGoalForm, updateGoalProgress } from "./actions";
+import { celebrate } from "@/features/celebrate/celebrate";
 
 const STATUS_LABEL: Record<GoalStatus, string> = { active: "Active", paused: "Paused", completed: "Completed" };
 
@@ -63,9 +64,12 @@ export function GoalBoard({
   const commitProgress = (id: string, progress: number) =>
     start(async () => {
       setError(null);
+      const goal = optimistic.find((g) => g.id === id);
+      const reached = progress === 100 && (goal?.progress ?? 0) < 100;
       setProgress({ id, progress });
       const r = await updateGoalProgress(id, progress);
       if (!r.ok) setError(r.error);
+      else if (reached && goal) celebrate({ kind: "goal_done", title: goal.title, detail: "100% there", key: `goal_done:${id}` });
     });
 
   return (

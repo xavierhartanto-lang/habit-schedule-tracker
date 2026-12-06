@@ -13,7 +13,9 @@ import { recentMessages } from "./poll-actions";
 import { useVoiceInput } from "./voice";
 import "./assistant.css";
 import { PlanCard, type PlanCardActions } from "./plan-card";
-import type { PlanActionResult } from "./plan-types";
+import type { PlanActionResult, PlanView } from "./plan-types";
+import { celebrate } from "@/features/celebrate/celebrate";
+import type { CelebrationRequest } from "@/lib/celebrate/rules";
 import { approvePlanItems, editPlanItem, rejectPlanItems, requestAlternatives, undoPlanItem } from "./plan-actions";
 import { CHAT_MESSAGE_MAX, type ChatMessage, type ChatProactive, type ClientAiError, type Proposal } from "./types";
 import { ChipRow, NudgeList } from "./proactive-nudges";
@@ -112,6 +114,18 @@ type Props = {
 
 type Failure = { error: ClientAiError; canRetry: boolean };
 
+/** "I finished the essay" in chat: the check-off the assistant applied gets the same toast as tapping the box. */
+function chatCelebration(plan: PlanView, seen: Set<string>): CelebrationRequest | null {
+  const fresh = plan.items.filter(
+    (i) => i.autoApplied && i.status === "applied" && (i.action === "complete_task" || i.action === "log_habit") && !seen.has(i.id),
+  );
+  for (const i of fresh) seen.add(i.id);
+  if (!fresh.length) return null;
+  return fresh.length === 1
+    ? { kind: "ai_done", title: fresh[0].title, detail: fresh[0].action === "log_habit" ? "Checked in" : undefined }
+    : { kind: "ai_done", title: `${fresh.length} things checked off` };
+}
+
 export function Chat({
   mode,
   conversationId: initialConversationId,
@@ -155,6 +169,8 @@ export function Chat({
   const [showOpening, setShowOpening] = useState(() => Boolean(opening) && initialMessages.length === 0);
   const stickToBottom = useRef(true);
   const endRef = useRef<HTMLDivElement>(null);
+  // Items already celebrated, so a re-sent plan event never celebrates twice.
+  const celebrated = useRef(new Set<string>());
   // Home shows the tail of a resumed conversation; earlier turns are one tap away.
   const [hiddenCount, setHiddenCount] = useState(() => (embedded ? Math.max(0, initialMessages.length - HOME_RESUME_SHOWN) : 0));
   // Suggestions the user acted on or put off in this view.
@@ -243,6 +259,7 @@ export function Chat({
         switch (event.type) {
           case "plan":
             if (event.plan?.items.some((i) => i.status === "applied")) applied = true;
+            if (event.plan) celebrate(chatCelebration(event.plan, celebrated.current));
             setMessages((m) => m.map((x) => (x.id === event.messageId ? { ...x, plan: event.plan } : x)));
             break;
           case "clarify":
