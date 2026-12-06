@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils/cn";
 import { X } from "lucide-react";
+import { useBackToClose } from "@/lib/hooks/use-back-to-close";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 /**
@@ -29,6 +30,7 @@ export function Dialog({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+  useBackToClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;

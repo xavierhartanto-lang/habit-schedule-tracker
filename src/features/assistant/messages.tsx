@@ -1,6 +1,8 @@
+"use client";
+
 import { cn } from "@/lib/utils/cn";
 import { Info, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 export function UserMessage({ children, pending }: { children: ReactNode; pending?: boolean }) {
   return (
@@ -38,17 +40,26 @@ export function AssistantAvatar() {
   );
 }
 
-export function ThinkingState({ label = "Looking at your week" }: { label?: string }) {
+/** What the assistant is doing, in turn, while it works. It really does check all of these. */
+const WORKING = ["Reading your calendar", "Checking tasks and automations", "Looking through everything you've saved", "Weighing your week", "Putting it together"];
+
+export function ThinkingState({ label }: { label?: string }) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (label) return;
+    const id = window.setInterval(() => setStep((s) => Math.min(s + 1, WORKING.length - 1)), 1700);
+    return () => window.clearInterval(id);
+  }, [label]);
+  const text = label ?? WORKING[step];
   return (
     <div className="flex items-center gap-3 animate-fade-up">
-      <AssistantAvatar />
-      <div role="status" className="flex items-center gap-2 text-[13px] text-ink-3">
-        <span aria-hidden className="flex gap-1">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="size-1.5 rounded-full bg-accent animate-pulse-dot" style={{ animationDelay: `${i * 0.15}s` }} />
-          ))}
+      <span aria-hidden className="ai-orb brand-gradient grid size-7 shrink-0 place-items-center rounded-[9px] text-white">
+        <Sparkles className="size-3.5 animate-pulse" />
+      </span>
+      <div role="status" className="text-[13px] font-medium">
+        <span key={text} className="ai-label-swap ai-shimmer inline-block">
+          {text}…
         </span>
-        {label}…
       </div>
     </div>
   );

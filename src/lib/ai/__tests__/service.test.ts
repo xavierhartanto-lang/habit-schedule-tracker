@@ -14,7 +14,11 @@ vi.mock("../client", () => ({
     return { client: { beta: { messages: { parse, stream } } }, model: "claude-opus-5-5" };
   },
   fallbackParams: () => ({}),
+  fastParams: () => (fast.on ? { speed: "fast" } : {}),
+  fastModeFailed: (error: unknown, used: boolean) => used && error instanceof Anthropic.APIError && error.status === 429 && !(fast.on = false),
+  withFastFallback: (_model: string, call: (speed: object) => Promise<unknown>) => call({}),
 }));
+const fast = { on: false };
 
 const { extractFacts, streamReply } = await import("../service");
 const { getAiStatus, isAiConfigured, DEFAULT_AI_MODEL } = await import("../config");
@@ -27,7 +31,7 @@ const ctx: PromptContext = {
   today,
 };
 
-function fakeStream(deltas: string[], stopReason: string = "end_turn", failAfter?: number) {
+function fakeStream(deltas: string[], stopReason: string = "end_turn", failAfter?: number, content: unknown[] = []) {
   return {
     async *[Symbol.asyncIterator]() {
       for (const [i, text] of deltas.entries()) {
@@ -37,7 +41,7 @@ function fakeStream(deltas: string[], stopReason: string = "end_turn", failAfter
         yield { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } };
       }
     },
-    finalMessage: async () => ({ stop_reason: stopReason, model: "claude-opus-5-5", content: [] }),
+    finalMessage: async () => ({ stop_reason: stopReason, model: "claude-opus-5-5", content }),
   };
 }
 
@@ -89,7 +93,7 @@ describe("streamReply", () => {
     stream.mockReturnValue(fakeStream(["Hi. ", "What does school look like?"]));
     const { chunks, final } = await collect(streamReply({ mode: "onboarding", context: ctx, history: [] }));
     expect(chunks.join("")).toBe("Hi. What does school look like?");
-    expect(final).toEqual({ text: "Hi. What does school look like?", model: "claude-opus-5-5" });
+    expect(final).toEqual({ text: "Hi. What does school look like?", model: "claude-opus-5-5", searches: 0 });
     const params = stream.mock.calls[0][0];
     expect(params.messages[0].role).toBe("user");
     expect(params.system).toHaveLength(2);
@@ -208,5 +212,64 @@ describe("toAiError", () => {
       expect(mapped.code).toBe(code);
       expect(JSON.stringify(mapped)).not.toMatch(/bad key|no model|boom|weird/);
     }
+  });
+});
+
+describe("streamReply with account search", () => {
+  const records = [
+    { kind: "automation" as const, title: "Science Bowl Meeting Reminder", detail: "emails every Friday at 4 PM; ON" },
+    { kind: "task" as const, title: "Chemistry Lab Report", detail: "open" },
+  ];
+
+  it("runs search_account rounds, then streams the answer", async () => {
+    const toolUse = { type: "tool_use", id: "tu_1", name: "search_account", input: { query: "sci bowl", kinds: [] } };
+    stream
+      .mockReturnValueOnce(fakeStream([], "tool_use", undefined, [toolUse]))
+      .mockReturnValueOnce(fakeStream(["Yes. ", "Science Bowl Meeting Reminder runs Fridays at 4."]));
+    const { chunks, final } = await collect(
+      streamReply({ mode: "assistant", context: ctx, history: [{ role: "user", content: "did I set the sb reminder?" }], extras: { actions: null }, lookup: records }),
+    );
+    expect(chunks.join("")).toBe("Yes. Science Bowl Meeting Reminder runs Fridays at 4.");
+    expect(final).toMatchObject({ searches: 1 });
+    const second = stream.mock.calls[1][0];
+    expect(second.tools[0].name).toBe("search_account");
+    const toolResult = second.messages.at(-1).content[0];
+    expect(toolResult).toMatchObject({ type: "tool_result", tool_use_id: "tu_1" });
+    expect(toolResult.content).toContain("Science Bowl Meeting Reminder");
+    expect(second.system[1].text).not.toContain("<account_search>");
+  });
+
+  it("stops searching after three rounds and makes the model answer", async () => {
+    const toolUse = { type: "tool_use", id: "tu", name: "search_account", input: { query: "robotics", kinds: [] } };
+    for (let i = 0; i < 3; i++) stream.mockReturnValueOnce(fakeStream([], "tool_use", undefined, [{ ...toolUse, id: `tu_${i}` }]));
+    stream.mockReturnValueOnce(fakeStream(["No robotics reminder in your automations, tasks or calendar."]));
+    const { final } = await collect(streamReply({ mode: "assistant", context: ctx, history: [], extras: { actions: null }, lookup: records }));
+    expect(final).toMatchObject({ searches: 3 });
+    expect(stream.mock.calls[3][0].tool_choice).toEqual({ type: "none" });
+  });
+
+  it("puts the pre-search in the prompt", async () => {
+    stream.mockReturnValueOnce(fakeStream(["Yes."]));
+    await collect(
+      streamReply({ mode: "assistant", context: ctx, history: [], extras: { actions: null, lookup: "Searched for \"science bowl\"." }, lookup: records }),
+    );
+    expect(stream.mock.calls[0][0].system[1].text).toContain("<account_search>");
+    expect(stream.mock.calls[0][0].system[0].text).toContain("Whole-account awareness");
+  });
+
+  it("falls back to standard speed when fast mode is rate limited", async () => {
+    fast.on = true;
+    const limited = {
+      async *[Symbol.asyncIterator]() {
+        throw Anthropic.APIError.generate(429, { type: "rate_limit_error" }, "Fast mode rate limited", new Headers());
+      },
+      finalMessage: async () => ({}),
+    };
+    stream.mockReturnValueOnce(limited).mockReturnValueOnce(fakeStream(["Done."]));
+    const { chunks } = await collect(streamReply({ mode: "assistant", context: ctx, history: [], extras: { actions: null } }));
+    expect(chunks.join("")).toBe("Done.");
+    expect(stream.mock.calls[0][0].speed).toBe("fast");
+    expect(stream.mock.calls[1][0].speed).toBeUndefined();
+    fast.on = false;
   });
 });

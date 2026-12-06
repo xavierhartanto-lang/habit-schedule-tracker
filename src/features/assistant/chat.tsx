@@ -2,13 +2,16 @@
 
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
-import { ArrowUp, ChevronUp, KeyRound, RotateCcw, Sparkles, Square } from "lucide-react";
+import { ArrowUp, ChevronUp, KeyRound, Mic, RotateCcw, Sparkles, Square } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistantMessage, SystemNotice, ThinkingState, UserMessage } from "./messages";
 import { ProposalGroup } from "./proposal-cards";
 import { RichText } from "./rich-text";
 import { streamChat } from "./stream";
+import { recentMessages } from "./poll-actions";
+import { useVoiceInput } from "./voice";
+import "./assistant.css";
 import { PlanCard, type PlanCardActions } from "./plan-card";
 import type { PlanActionResult, PlanView } from "./plan-types";
 import { celebrate } from "@/features/celebrate/celebrate";
@@ -19,6 +22,19 @@ import { ChipRow, NudgeList } from "./proactive-nudges";
 import { HOME_ACT_EVENT, type HomeActDetail } from "@/features/home/adaptive/home-bridge";
 import { dismissRecommendation, markRecommendationsShown } from "@/features/proactive/actions";
 import type { Nudge, ProactiveChip } from "@/features/home/proactive";
+
+/** A reply keeps going on the server after the chat closes. The chat waits this long for it to show up. */
+const BACKGROUND_WAIT_MS = 4 * 60_000;
+const POLL_MS = 2_500;
+
+/** Puts fetched messages in place: same id replaced, new ones added, oldest first. */
+function mergeMessages(current: ChatMessage[], fetched: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(fetched.map((m) => [m.id, m]));
+  const kept = current.filter((m) => !m.id.startsWith("pending-")).map((m) => byId.get(m.id) ?? m);
+  const known = new Set(kept.map((m) => m.id));
+  const added = fetched.filter((m) => !known.has(m.id));
+  return [...kept, ...added].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
 
 /** Home shows this many turns of a resumed conversation before "earlier messages". */
 const HOME_RESUME_SHOWN = 6;
@@ -145,6 +161,9 @@ export function Chat({
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** The saved user message the running reply answers, so Stop can end it on the server too. */
+  const replyingTo = useRef<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const started = useRef(false);
   // Keep showing the opening line once the conversation it started is under way.
   const [showOpening, setShowOpening] = useState(() => Boolean(opening) && initialMessages.length === 0);
@@ -191,6 +210,7 @@ export function Chat({
       stickToBottom.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
+      replyingTo.current = request.retry ? (messages.findLast((m) => m.role === "user")?.id ?? null) : null;
 
       const tempId = request.message ? `pending-${Date.now()}` : null;
       if (request.message && tempId) {
@@ -215,6 +235,8 @@ export function Chat({
       let gotReply = false;
       // Changes applied during the turn (e.g. "it's done") must show up in the rest of the page.
       let applied = false;
+      // The connection dropped (app closed, phone asleep) after the message was saved: the server keeps going.
+      let lostConnection = false;
 
       // The opening line is shown before the conversation exists. Send it with
       // the first message so the assistant knows what it "said".
@@ -258,6 +280,7 @@ export function Chat({
             break;
           case "user_message":
             userSaved = true;
+            replyingTo.current = event.message.id;
             setMessages((m) => m.map((x) => (x.id === tempId ? event.message : x)));
             break;
           case "delta":
@@ -284,6 +307,10 @@ export function Chat({
             break;
           case "error":
             setStreaming(null);
+            if (event.error.code === "provider_unavailable" && userSaved && !gotReply && !controller.signal.aborted) {
+              lostConnection = true;
+              break;
+            }
             setFailure({ error: event.error, canRetry: event.error.retryable || event.error.code === "unknown" });
             break;
           case "done":
@@ -294,6 +321,8 @@ export function Chat({
       setStreaming(null);
       setBusy(false);
       abortRef.current = null;
+      replyingTo.current = null;
+      if (lostConnection) setNow(Date.now());
       if (controller.signal.aborted && !gotReply) {
         setFailure({
           error: { code: "aborted", message: "Stopped. Your message is saved.", retryable: true },
@@ -303,7 +332,7 @@ export function Chat({
       // Pick up the new conversation in the history list.
       if (createdConversation || applied) router.refresh();
     },
-    [busy, conversationId, mode, router, opening],
+    [busy, conversationId, mode, router, opening, messages],
   );
 
   // Onboarding: let the assistant say hello first.
@@ -402,11 +431,65 @@ export function Chat({
   }, []);
 
   const lastIsUser = messages.at(-1)?.role === "user";
+
+  // Stop ends the reply on the server too; closing the chat doesn't.
+  const stop = () => {
+    const id = replyingTo.current;
+    abortRef.current?.abort();
+    if (id) void fetch(`/api/chat?messageId=${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+  };
+
+  // A reply that kept going while the chat was closed: check for it until it lands.
+  const waitingFor = lastIsUser && !busy && !failure && conversationId ? messages.at(-1)!.id : null;
+  const waitingSince = waitingFor ? Date.parse(messages.at(-1)!.createdAt) : 0;
+  useEffect(() => {
+    if (!waitingFor || !conversationId || waitingFor.startsWith("pending-")) return;
+    if (Date.now() - waitingSince >= BACKGROUND_WAIT_MS) return;
+    let stopped = false;
+    const tick = async () => {
+      if (stopped) return;
+      setNow(Date.now());
+      if (document.visibilityState === "visible") {
+        const result = await recentMessages({ conversationId }).catch(() => null);
+        if (stopped) return;
+        if (result?.ok && result.messages.some((m) => m.role === "assistant" && Date.parse(m.createdAt) >= waitingSince)) {
+          setMessages((current) => mergeMessages(current, result.messages));
+          if (result.messages.some((m) => m.plan?.items.some((i) => i.status === "applied"))) router.refresh();
+          return;
+        }
+      }
+      if (Date.now() - waitingSince < BACKGROUND_WAIT_MS) timer = window.setTimeout(tick, POLL_MS);
+      else setNow(Date.now());
+    };
+    let timer = window.setTimeout(tick, 600);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [waitingFor, waitingSince, conversationId, router]);
   const lastUserId = messages.findLast((m) => m.role === "user")?.id ?? null;
-  // A saved message with no reply (e.g. the page was reloaded after an error).
-  const unanswered = lastIsUser && !busy && !failure && !messages.at(-1)!.id.startsWith("pending-");
+  // A saved message with no reply yet. Recent: the server is most likely still on it (the chat or app was closed).
+  const lastSaved = lastIsUser && !busy && !failure && !messages.at(-1)!.id.startsWith("pending-");
+  const backgroundReply = lastSaved && !!conversationId && now - Date.parse(messages.at(-1)!.createdAt) < BACKGROUND_WAIT_MS;
+  const unanswered = lastSaved && !backgroundReply;
   const empty = messages.length === 0 && !busy;
   const tooLong = draft.length > CHAT_MESSAGE_MAX;
+
+  // Voice message: words appear in the box as you talk, and send when you stop.
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const voice = useVoiceInput({
+    onText: (text) => {
+      setVoiceError(null);
+      setDraft(text);
+    },
+    onDone: (text) => {
+      const message = text.trim();
+      setDraft("");
+      if (message && aiConfigured && message.length <= CHAT_MESSAGE_MAX) void run({ message });
+    },
+    onError: setVoiceError,
+  });
+  const listening = voice.state === "listening";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -556,8 +639,8 @@ export function Chat({
               <RichText text={streaming} />
             </AssistantMessage>
           )}
-          {busy && !streaming && (
-            <ThinkingState label={mode === "onboarding" && messages.length === 0 ? "Getting ready" : "Thinking"} />
+          {((busy && !streaming) || backgroundReply) && (
+            <ThinkingState label={mode === "onboarding" && messages.length === 0 ? "Getting ready" : undefined} />
           )}
 
           {unanswered && aiConfigured && (
@@ -647,8 +730,9 @@ export function Chat({
                   e.preventDefault();
                   send();
                 }}
+                data-listening={listening}
                 className={cn(
-                  "flex items-end gap-2 rounded-2xl border p-2 transition-[border-color,box-shadow,background-color] duration-200",
+                  "ai-composer flex items-end gap-2 rounded-2xl border p-2 transition-[border-color,box-shadow,background-color] duration-200",
                   embedded ? "bg-surface-2 focus-within:bg-surface focus-within:shadow-pop" : "bg-surface shadow-card focus-within:shadow-pop",
                   tooLong ? "border-danger/60" : cn(embedded ? "border-transparent" : "border-border", "hover:border-border-strong focus-within:border-accent/60"),
                 )}
@@ -673,20 +757,50 @@ export function Chat({
                     }
                   }}
                   rows={1}
-                  placeholder={answering ?? placeholder}
+                  readOnly={listening}
+                  placeholder={listening ? "Listening…" : (answering ?? placeholder)}
                   className={cn(
                     "max-h-40 flex-1 resize-none bg-transparent px-2.5 py-2 text-ink placeholder:text-ink-3 composer-input placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap",
                     embedded ? "min-h-10 text-[15px]" : "min-h-9 text-sm", "pointer-coarse:text-base",
                   )}
                 />
-                {busy ? (
+                {listening ? (
                   <button
                     type="button"
-                    onClick={() => abortRef.current?.abort()}
+                    onClick={voice.stop}
+                    aria-label="Stop and send"
+                    className="ai-mic-live flex h-9 shrink-0 items-center gap-2 rounded-xl bg-danger px-3 text-white transition-transform active:scale-95 pointer-coarse:h-10"
+                  >
+                    <span aria-hidden className="ai-voice-bars flex h-4 items-center gap-[3px]">
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    <span className="text-[13px] font-semibold">Send</span>
+                  </button>
+                ) : busy ? (
+                  <button
+                    type="button"
+                    onClick={stop}
                     aria-label="Stop"
                     className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink-2 transition-colors hover:text-ink active:scale-95"
                   >
                     <Square className="size-3.5 fill-current" />
+                  </button>
+                ) : !draft.trim() && voice.state === "idle" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiceError(null);
+                      voice.start();
+                    }}
+                    aria-label="Voice message"
+                    title="Voice message"
+                    className="grid size-9 shrink-0 place-items-center rounded-xl pointer-coarse:size-10 brand-gradient text-white shadow-[0_6px_16px_-8px_var(--accent)] transition-transform duration-150 active:scale-95"
+                  >
+                    <Mic className="size-[18px]" strokeWidth={2.1} />
                   </button>
                 ) : (
                   <button
@@ -699,8 +813,12 @@ export function Chat({
                   </button>
                 )}
               </form>
-              <p className={cn("mt-2 text-center text-[11px]", tooLong ? "text-danger" : "text-ink-3")}>
-                {tooLong
+              <p className={cn("mt-2 text-center text-[11px]", tooLong || voiceError ? "text-danger" : "text-ink-3")}>
+                {voiceError
+                  ? voiceError
+                  : listening
+                    ? "Talk naturally. It sends when you pause, or tap Send."
+                    : tooLong
                   ? `That's ${draft.length.toLocaleString()} characters. Keep it under ${CHAT_MESSAGE_MAX.toLocaleString()}.`
                   : "What you ask for happens right away, with Undo. Whitespace's own suggestions wait for you."}
               </p>

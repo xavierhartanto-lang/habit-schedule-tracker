@@ -3,7 +3,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 
-import { fallbackParams, getAiClient } from "./client";
+import { fallbackParams, fastModeFailed, fastParams, getAiClient, withFastFallback } from "./client";
 import { AiError, toAiError } from "./errors";
 import {
   ExtractionWireSchema,
@@ -26,6 +26,7 @@ import { formatFactTitle, type NamingContext } from "@/lib/assistant/naming";
 import { PLANNER_SYSTEM_PROMPT } from "@/lib/assistant/planner-prompt";
 import { BREAKDOWN_SYSTEM_PROMPT, BreakdownWireSchema, type BreakdownWire } from "@/lib/assistant/breakdown";
 import { CAPTURE_SYSTEM_PROMPT, CaptureWireSchema, type CaptureWire } from "@/lib/assistant/capture";
+import { formatLookup, LOOKUP_KINDS, searchAccount, type LookupKind, type LookupRecord } from "@/lib/assistant/lookup";
 import { BRIEFING_SYSTEM_PROMPT, BriefingWireSchema, type BriefingWire } from "@/lib/insights/briefing-ai";
 
 /**
@@ -47,49 +48,126 @@ export type StreamReplyInput = {
   history: ChatTurn[];
   /** Phase 4 extras: server actions summary and check-in data. */
   extras?: ReplyExtras;
+  /** Everything the user saved, for the search_account tool. Without it the reply has no tool. */
+  lookup?: LookupRecord[] | null;
   signal?: AbortSignal;
 };
 
-export type ReplyStream = AsyncGenerator<string, { text: string; model: string }, void>;
+export type ReplyStream = AsyncGenerator<string, { text: string; model: string; searches: number }, void>;
+
+/** The reply model's one tool: search everything the user saved. Read only. */
+export const SEARCH_ACCOUNT_TOOL: Anthropic.Beta.BetaTool = {
+  name: "search_account",
+  description:
+    "Search everything the user has saved in Whitespace: automations (scheduled or event-triggered emails), email templates, tasks (open and recently done), calendar events (past month and next six months, including Google Calendar), habits, goals, saved facts, phone notification settings and past chats. Matching is forgiving (partial words, typos, abbreviations, acronyms). Use it before saying the user has not set up or saved something, and again with a different wording (shorter name, synonym, abbreviation, related activity) if the first search finds nothing. An empty query with kinds lists everything of those kinds. Read only: it never changes anything.",
+  input_schema: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "The name or words to look for, e.g. \"science bowl\". Empty to list by kind." },
+      kinds: {
+        type: "array",
+        items: { type: "string", enum: [...LOOKUP_KINDS] },
+        description: "Only these kinds. Empty array searches everything.",
+      },
+    },
+    required: ["query", "kinds"],
+    additionalProperties: false,
+  },
+  strict: true,
+};
+
+const MAX_SEARCHES = 3;
+
+function runSearch(records: LookupRecord[], input: unknown): string {
+  const v = (input ?? {}) as { query?: unknown; kinds?: unknown };
+  const query = typeof v.query === "string" ? v.query.slice(0, 200) : "";
+  const kinds = Array.isArray(v.kinds) ? v.kinds.filter((k): k is LookupKind => (LOOKUP_KINDS as readonly string[]).includes(k as string)) : [];
+  return formatLookup(searchAccount(records, query, { kinds, limit: 15 }), query || `all ${kinds.join(", ") || "records"}`);
+}
 
 /**
  * Stream the assistant's reply. Yields text deltas, returns the full text.
+ * With `lookup`, the model may search the account (search_account) before it
+ * answers: those rounds run here, and only the answer's text is streamed.
+ * Runs in fast mode when the account has it.
  * If the stream fails midway, it throws after the partial text was yielded:
  * the caller should keep or discard the partial explicitly, not save it as complete.
  */
 export async function* streamReply(input: StreamReplyInput): ReplyStream {
   const { client, model } = getAiClient();
-  const [stable, userSpecific] = buildSystemPrompt(input.mode, input.context, input.extras);
-  const turns = toApiTurns(input.history.slice(-MAX_HISTORY_TURNS), input.mode, input.extras?.checkIn?.kind ?? null);
+  const [stable, userSpecific] = buildSystemPrompt(input.mode, input.context, input.extras, { search: !!input.lookup });
+  const messages: Anthropic.Beta.BetaMessageParam[] = toApiTurns(input.history.slice(-MAX_HISTORY_TURNS), input.mode, input.extras?.checkIn?.kind ?? null);
+  const tools = input.lookup ? [SEARCH_ACCOUNT_TOOL] : undefined;
 
   let text = "";
+  let searches = 0;
+  let speed = fastParams(model);
   try {
-    const stream = client.beta.messages.stream(
-      {
-        model,
-        max_tokens: 16_000,
-        output_config: { effort: "low" },
-        system: [
-          { type: "text", text: stable, cache_control: { type: "ephemeral" } },
-          { type: "text", text: userSpecific },
-        ],
-        messages: turns,
-        ...fallbackParams(model),
-      },
-      { signal: input.signal },
-    );
-
-    for await (const event of stream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        text += event.delta.text;
-        yield event.delta.text;
+    for (let round = 0; ; round++) {
+      const lastRound = searches >= MAX_SEARCHES;
+      let roundText = "";
+      let final: Anthropic.Beta.BetaMessage;
+      try {
+        const stream = client.beta.messages.stream(
+          {
+            model,
+            max_tokens: 16_000,
+            output_config: { effort: "low" },
+            system: [
+              { type: "text", text: stable, cache_control: { type: "ephemeral" } },
+              { type: "text", text: userSpecific },
+            ],
+            messages,
+            ...(tools ? { tools, tool_choice: lastRound ? { type: "none" as const } : { type: "auto" as const } } : {}),
+            ...speed,
+            ...fallbackParams(model),
+          },
+          { signal: input.signal },
+        );
+        for await (const event of stream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            roundText += event.delta.text;
+            text += event.delta.text;
+            yield event.delta.text;
+          }
+        }
+        final = await stream.finalMessage();
+      } catch (error) {
+        // Fast mode unavailable or rate limited before anything was shown: same round at standard speed.
+        if (!roundText && fastModeFailed(error, "speed" in speed)) {
+          speed = {};
+          round--;
+          continue;
+        }
+        throw error;
       }
-    }
 
-    const final = await stream.finalMessage();
-    if (final.stop_reason === "refusal") throw new AiError("refused");
-    if (!text.trim()) throw new AiError("invalid_output", { message: "Empty reply" });
-    return { text, model: final.model };
+      if (final.stop_reason === "refusal") throw new AiError("refused");
+      if (final.stop_reason !== "tool_use" || !input.lookup) {
+        if (!text.trim()) throw new AiError("invalid_output", { message: "Empty reply" });
+        return { text, model: final.model, searches };
+      }
+
+      // The model searched the account: answer every call in one user message.
+      messages.push({ role: "assistant", content: final.content });
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      for (const block of final.content) {
+        if (block.type !== "tool_use") continue;
+        searches++;
+        results.push(
+          block.name === "search_account"
+            ? { type: "tool_result", tool_use_id: block.id, content: runSearch(input.lookup, block.input) }
+            : { type: "tool_result", tool_use_id: block.id, content: "Unknown tool.", is_error: true },
+        );
+      }
+      messages.push({ role: "user", content: results });
+      // A sentence shown before a search stays; the answer continues it on a new line.
+      if (roundText.trim()) {
+        text += "\n\n";
+        yield "\n\n";
+      }
+      if (round > MAX_SEARCHES + 1) throw new AiError("invalid_output", { message: "Too many search rounds" });
+    }
   } catch (error) {
     throw toAiError(error);
   }
@@ -185,16 +263,19 @@ export async function interpretMessage(input: InterpretInput): Promise<PlannerRe
 
   let response;
   try {
-    response = await client.beta.messages.parse(
-      {
-        model,
-        max_tokens: 16_000,
-        output_config: { effort: "medium", format: zodOutputFormat(PlannerApiSchema) },
-        system: [{ type: "text", text: PLANNER_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: input.prompt }],
-        ...fallbackParams(model),
-      },
-      { signal: input.signal },
+    response = await withFastFallback(model, (speed) =>
+      client.beta.messages.parse(
+        {
+          model,
+          max_tokens: 16_000,
+          output_config: { effort: "medium", format: zodOutputFormat(PlannerApiSchema) },
+          system: [{ type: "text", text: PLANNER_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+          messages: [{ role: "user", content: input.prompt }],
+          ...speed,
+          ...fallbackParams(model),
+        },
+        { signal: input.signal },
+      ),
     );
   } catch (error) {
     if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) {
