@@ -25,6 +25,12 @@ export function MobileTopBar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const inMore = MORE.some((i) => isActive(pathname, i.href));
+  // A page picked in More closes the sheet once it has opened, so back returns to the page before.
+  const [shownOn, setShownOn] = useState(pathname);
+  if (shownOn !== pathname) {
+    setShownOn(pathname);
+    if (open) setOpen(false);
+  }
 
   return (
     <>
@@ -64,7 +70,7 @@ function MoreSheet({ open, onClose, pathname }: { open: boolean; onClose: () => 
         <ul className="space-y-0.5">
           {MORE.map((item) => (
             <li key={item.href}>
-              <MoreLink item={item} active={isActive(pathname, item.href)} onNavigate={onClose} />
+              <MoreLink item={item} active={isActive(pathname, item.href)} onNavigate={isActive(pathname, item.href) ? onClose : () => undefined} />
             </li>
           ))}
         </ul>

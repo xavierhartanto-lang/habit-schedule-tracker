@@ -1,0 +1,166 @@
+/*
+  The assistant's motion: a living "thinking" orb, a shimmer on its status
+  line, a soft aurora behind the sheet header and the voice meter. Kept here,
+  next to the chat, so the shared design tokens stay untouched.
+  Everything holds still for people who prefer reduced motion.
+*/
+
+@property --ai-spin {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.ai-orb {
+  position: relative;
+  isolation: isolate;
+}
+.ai-orb::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(from var(--ai-spin), var(--brand-from), transparent 35%, var(--accent-2, #22d3ee) 55%, transparent 75%, var(--brand-to));
+  animation: ai-spin 1.6s linear infinite;
+  filter: blur(0.5px);
+}
+.ai-orb::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -2;
+  border-radius: inherit;
+  background: radial-gradient(circle, color-mix(in oklab, var(--brand-from) 55%, transparent), transparent 70%);
+  animation: ai-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes ai-spin {
+  to { --ai-spin: 360deg; }
+}
+@keyframes ai-breathe {
+  0%, 100% { opacity: 0.35; transform: scale(0.92); }
+  50% { opacity: 0.8; transform: scale(1.06); }
+}
+
+.ai-shimmer {
+  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%, var(--ink-3) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ai-shimmer 1.8s linear infinite;
+}
+@keyframes ai-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+.ai-label-swap {
+  animation: ai-label-in 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ai-label-in {
+  from { opacity: 0; transform: translateY(5px); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* Header glow: two slow color fields behind the title. */
+.ai-aurora {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 9rem;
+  pointer-events: none;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.ai-aurora::before,
+.ai-aurora::after {
+  content: "";
+  position: absolute;
+  width: 70%;
+  height: 160%;
+  top: -80%;
+  border-radius: 50%;
+  filter: blur(42px);
+  opacity: 0.32;
+}
+.ai-aurora::before {
+  left: -15%;
+  background: var(--brand-from);
+  animation: ai-drift 14s ease-in-out infinite alternate;
+}
+.ai-aurora::after {
+  right: -20%;
+  background: var(--accent-2, #22d3ee);
+  opacity: 0.2;
+  animation: ai-drift 18s ease-in-out infinite alternate-reverse;
+}
+@keyframes ai-drift {
+  from { transform: translateX(-6%) translateY(0); }
+  to { transform: translateX(10%) translateY(12%); }
+}
+
+/* The composer gets a thin brand-colored edge when focused or listening. */
+.ai-composer {
+  position: relative;
+}
+.ai-composer::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(120deg, var(--brand-from), var(--accent-2, #22d3ee), var(--brand-to));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+}
+.ai-composer:focus-within::before,
+.ai-composer[data-listening="true"]::before {
+  opacity: 1;
+}
+
+/* Voice meter: five bars that move while the mic is on. */
+.ai-voice-bars span {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: ai-bar 900ms ease-in-out infinite;
+}
+.ai-voice-bars span:nth-child(2) { animation-delay: -150ms; }
+.ai-voice-bars span:nth-child(3) { animation-delay: -300ms; }
+.ai-voice-bars span:nth-child(4) { animation-delay: -450ms; }
+.ai-voice-bars span:nth-child(5) { animation-delay: -600ms; }
+@keyframes ai-bar {
+  0%, 100% { height: 5px; }
+  50% { height: 16px; }
+}
+
+.ai-mic-live {
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--danger, #ef4444) 45%, transparent);
+  animation: ai-ping 1.4s ease-out infinite;
+}
+@keyframes ai-ping {
+  to { box-shadow: 0 0 0 12px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-orb::before,
+  .ai-orb::after,
+  .ai-shimmer,
+  .ai-aurora::before,
+  .ai-aurora::after,
+  .ai-voice-bars span,
+  .ai-mic-live,
+  .ai-label-swap {
+    animation: none;
+  }
+  .ai-shimmer {
+    color: var(--ink-3);
+    background: none;
+  }
+}

@@ -7,6 +7,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { HOME_ACT_EVENT, HOME_OPEN_EVENT, openHomeAssistant, type HomeActDetail } from "./adaptive/home-bridge";
 import { ConversationMenu, type ConversationSummary } from "./conversation-menu";
+import { useBackToClose } from "@/lib/hooks/use-back-to-close";
+import "@/features/assistant/assistant.css";
 
 type ChatProps = Omit<ComponentProps<typeof Chat>, "variant" | "active" | "mode">;
 
@@ -43,6 +45,8 @@ export function AssistantOverlay({
   // An action that arrived before the conversation existed; replayed once it has mounted.
   const pending = useRef<HomeActDetail | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  // Phone back closes the sheet instead of leaving Home.
+  useBackToClose(open, () => setOpen(false));
 
   useEffect(() => {
     const onOpen = () => {
@@ -138,12 +142,16 @@ export function AssistantOverlay({
           open ? "translate-y-0 opacity-100 sm:translate-x-0" : "translate-y-6 opacity-0 sm:translate-x-8 sm:translate-y-0",
         )}
       >
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 pl-5 pr-2 sm:h-16 sm:pl-6 sm:pr-3">
+        <div aria-hidden className="ai-aurora sm:rounded-t-[24px]" />
+        <header className="relative flex h-14 shrink-0 items-center justify-between gap-2 pl-5 pr-2 sm:h-16 sm:pl-6 sm:pr-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <AiGlyph className="size-8" />
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink">Whitespace AI</h2>
-              <p className="truncate text-[12px] leading-tight text-ink-3">Your planning assistant</p>
+              <p className="flex items-center gap-1.5 truncate text-[12px] leading-tight text-ink-3">
+                <span aria-hidden className="size-1.5 rounded-full bg-accent-2 shadow-[0_0_8px_var(--accent-2)]" />
+                Knows your whole schedule
+              </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -158,7 +166,7 @@ export function AssistantOverlay({
             </button>
           </div>
         </header>
-        <div className="min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1">
           {mounted && <Chat {...chat} mode="assistant" variant="overlay" active={open} />}
         </div>
       </div>

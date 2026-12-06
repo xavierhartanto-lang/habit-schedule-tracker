@@ -890,3 +890,24 @@ describe("Scenario L: xavi's calendar, Google copies with different names", () =
     expect(again.actions).toContain("none found");
   });
 });
+
+describe("Pure questions skip the planner", () => {
+  it("'have I set a reminder for Science Bowl?' answers without a planner call or any change", async () => {
+    lastPrompt = "";
+    const result = await say("have I set a reminder for Science Bowl?", () => {
+      throw new Error("the planner must not run");
+    });
+    expect(lastPrompt).toBe("");
+    expect(result.plan).toBeNull();
+    expect(result.actions).toContain("The user asked a question. Nothing was changed.");
+  });
+
+  it("still runs the planner while a question of Whitespace's is open", async () => {
+    await say("I have to tutor a kid tomorrow for an hour.", [
+      wire({ type: "create_event", title: "Tutoring Session", evidence: "tutor a kid tomorrow for an hour", date: date({ day_offset: 1 }), duration_minutes: 60 }),
+    ]);
+    lastPrompt = "";
+    await say("what time is good?", []);
+    expect(lastPrompt).not.toBe("");
+  });
+});

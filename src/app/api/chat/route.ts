@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { after } from "next/server";
+
 import { isAiConfigured } from "@/lib/ai/config";
 import { AiError, toAiError, type AiErrorCode } from "@/lib/ai/errors";
 import type { Clarification, KnownFactRef } from "@/lib/ai/extraction";
@@ -14,7 +16,9 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { loadChatContext } from "@/features/assistant/server/context";
 import { checkInText, loadCheckIn } from "@/features/assistant/server/checkin";
 import { weeklyBriefingText } from "@/features/insights/server/weekly";
-import { planTurn } from "@/features/assistant/server/plan-service";
+import { planTurn, prefetchPlanning, type PlanningPrefetch } from "@/features/assistant/server/plan-service";
+import { loadLookupRecords } from "@/features/assistant/server/lookup";
+import { formatLookup, isLookupQuestion, searchAccount, type LookupRecord } from "@/lib/assistant/lookup";
 import type { Clarify, PlanView } from "@/features/assistant/plan-types";
 import { plannerResultBlock, type PlannerKnowledge } from "@/lib/assistant/planner-prompt";
 import { getPlan, setPlanMessage, toPlanView } from "@/lib/db/plans";
@@ -55,6 +59,25 @@ import {
  */
 
 const HISTORY_LIMIT = 60;
+
+/** A reply keeps going after the chat closes; this is how long the server gives it. */
+export const maxDuration = 300;
+
+/**
+ * Replies in progress on this server, by the user's message id, so Stop can
+ * end one (DELETE). Closing the chat or the app does not stop a reply: it is
+ * saved, and the chat shows it when it opens again.
+ */
+const INFLIGHT = new Map<string, { userId: string; controller: AbortController }>();
+
+export async function DELETE(request: Request) {
+  const user = await getSessionUser();
+  if (!user) return new Response(null, { status: 401 });
+  const id = new URL(request.url).searchParams.get("messageId") ?? "";
+  const run = INFLIGHT.get(id);
+  if (run && run.userId === user.id) run.controller.abort();
+  return new Response(null, { status: 204 });
+}
 const ONBOARDING_TITLE = "Getting to know you";
 
 function jsonError(status: number, error: ClientAiError) {
@@ -227,7 +250,23 @@ export async function POST(request: Request) {
 
   // ---- Stream the reply ----
   const encoder = new TextEncoder();
-  const signal = request.signal;
+  // Not the request's signal: closing the chat must not stop the reply. Only Stop (DELETE) does.
+  const work = new AbortController();
+  const signal = work.signal;
+  const inflightKey = userMessage?.id ?? null;
+  if (inflightKey) INFLIGHT.set(inflightKey, { userId: user.id, controller: work });
+  let finished: () => void = () => undefined;
+  const workDone = new Promise<void>((resolve) => (finished = resolve));
+  // Keeps the server running until the reply is saved, even if nobody is listening.
+  after(() => workDone);
+  const startedAt = Date.now();
+  const timing: Record<string, number> = {};
+  const mark = (label: string) => (timing[label] = Date.now() - startedAt);
+  // The planner's database reads overlap the context load.
+  const prefetch: PlanningPrefetch | null =
+    body.mode === "assistant" && !body.proactive && userMessage && createdUserMessage
+      ? prefetchPlanning(user.id, conversation.id, new Date())
+      : null;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -252,6 +291,19 @@ export async function POST(request: Request) {
           console.error("[chat] could not load user context", error);
           return null;
         });
+        mark("context");
+        // Everything the user saved, for "have I set a reminder for…?" (and the reply's search tool).
+        const lookupRecords: Promise<LookupRecord[] | null> =
+          body.mode === "assistant" && chatContext && userMessage
+            ? loadLookupRecords(user.id, {
+                timeZone: chatContext.timezone,
+                personalization: chatContext.permissions.personalization,
+                memory: chatContext.permissions.memory,
+              }).catch((error) => {
+                console.error("[chat] account search unavailable", error);
+                return null;
+              })
+            : Promise.resolve(null);
         if (!chatContext) {
           send({
             type: "error",
@@ -318,12 +370,25 @@ export async function POST(request: Request) {
                   profile: chatContext.prompt.profile,
                   facts: chatContext.prompt.facts,
                   recaps: chatContext.recaps,
-                });
+                }, prefetch);
           plan = phase4.plan;
           clarify = phase4.clarify;
           touched = (phase4 as { touched?: PlanView[] }).touched ?? [];
           extras = phase4.extras;
           proactiveFailed = (phase4 as { failed?: string | null }).failed ?? null;
+          mark("plan");
+        }
+
+        // Search the whole account for what the message names, so the reply never says
+        // "you haven't" about something saved as an automation, a template or a past event.
+        const records = await lookupRecords;
+        if (records && userMessage && !body.proactive) {
+          const result = searchAccount(records, userMessage.content, { limit: 10 });
+          const asking = isLookupQuestion(userMessage.content) || userMessage.content.includes("?");
+          if (result.terms.length && (result.hits.length || asking)) {
+            extras = { ...(extras ?? { actions: null }), lookup: formatLookup(result, userMessage.content) };
+          }
+          mark("search");
         }
 
         const finish = async (content: string, metadata: MessageMetadata) => {
@@ -355,14 +420,17 @@ export async function POST(request: Request) {
             // Only proactive requests get here (see above): describe the plan plainly.
             await finish(fallbackReply({ plan, failed: proactiveFailed }), { source: "fallback" });
           } else {
-            const reply = streamReply({ mode: body.mode, context: chatContext.prompt, history: turns, extras, signal });
+            const reply = streamReply({ mode: body.mode, context: chatContext.prompt, history: turns, extras, lookup: records, signal });
             let result = await reply.next();
             while (!result.done) {
+              if (!streamed) mark("first_text");
               streamed = true;
               send({ type: "delta", text: result.value });
               result = await reply.next();
             }
             await finish(result.value.text, { model: result.value.model });
+            mark("reply");
+            if (result.value.searches) timing.searches = result.value.searches;
           }
         } catch (error) {
           const aiError = toAiError(error);
@@ -405,6 +473,9 @@ export async function POST(request: Request) {
           }
         }
       } finally {
+        if (Object.keys(timing).length) console.info("[chat] timing ms", timing);
+        if (inflightKey) INFLIGHT.delete(inflightKey);
+        finished();
         send({ type: "done" });
         open = false;
         try {
@@ -440,6 +511,7 @@ async function runPhase4(
   isNew: boolean,
   signal: AbortSignal,
   knowledge: PlannerKnowledge,
+  prefetch: PlanningPrefetch | null = null,
 ): Promise<{ plan: PlanView | null; clarify: Clarify | null; touched?: PlanView[]; extras: Parameters<typeof streamReply>[0]["extras"] }> {
   if (!userMessage) {
     if (!body.checkIn) return { plan: null, clarify: null, extras: undefined };
@@ -480,6 +552,7 @@ async function runPhase4(
       history: turns.slice(0, -1),
       knowledge,
       signal,
+      preloaded: prefetch,
     });
     await updateMessageMetadata(userId, userMessage.id, {
       ...userMessage.metadata,

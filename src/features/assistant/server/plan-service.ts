@@ -21,6 +21,7 @@ import { clockLabel, shortDate } from "@/lib/assistant/dates";
 import { dedupeIntents, mergeIntent, type Intent } from "@/lib/assistant/intents";
 import { nameScore, nameTokens, isGenericToken } from "@/lib/assistant/resolve";
 import { parsePayload, toOp, type Op } from "@/lib/assistant/ops";
+import { isLookupQuestion } from "@/lib/assistant/lookup";
 import { buildPlannerUserPrompt, namingContext, plannerResultBlock, type PlannerKnowledge } from "@/lib/assistant/planner-prompt";
 import { applyPreferenceChanges } from "@/lib/assistant/prefs";
 import { sendApprovedEmail } from "@/features/google/server/mail";
@@ -139,6 +140,18 @@ function weekdayName(todayKey: string): string {
 // ---------------------------------------------------------------------------
 // One chat turn
 // ---------------------------------------------------------------------------
+
+/** The planner's database reads, started early so they overlap the chat context load. */
+export type PlanningPrefetch = { actions: Promise<ActionContext[]>; world: Promise<LoadedWorld> };
+
+export function prefetchPlanning(userId: string, conversationId: string, now: Date): PlanningPrefetch {
+  const actions = getActions(userId, conversationId);
+  const world = loadWorld(userId, now);
+  // Consumed later (or not at all, for a pure question): never an unhandled rejection.
+  actions.catch(() => undefined);
+  world.catch(() => undefined);
+  return { actions, world };
+}
 
 export type PlanTurnResult = {
   plan: PlanView | null;
@@ -326,9 +339,36 @@ export async function planTurn(input: {
   knowledge?: PlannerKnowledge | null;
   signal?: AbortSignal;
   now?: Date;
+  /** From prefetchPlanning, started while the chat context loads. */
+  preloaded?: PlanningPrefetch | null;
 }): Promise<PlanTurnResult> {
   const now = input.now ?? new Date();
-  const [stored, loaded] = await Promise.all([getActions(input.userId, input.conversationId), loadWorld(input.userId, now)]);
+  const pre = input.preloaded ?? prefetchPlanning(input.userId, input.conversationId, now);
+
+  // A pure question ("have I set a reminder for Science Bowl?") changes nothing:
+  // skip the planner model so the answer starts right away. Only when nothing
+  // in this chat is waiting on the user, or the message might be answering it.
+  if (isLookupQuestion(input.userText)) {
+    const stored = await pre.actions;
+    const states = await getItemStates(input.userId, stored.flatMap((a) => a.itemIds));
+    const waiting = pruneActions(syncActions(stored, states, now), now);
+    if (!waiting.some(isOpen)) {
+      return {
+        plan: null,
+        clarify: null,
+        actions: plannerResultBlock({
+          plan: null,
+          question: null,
+          notes: ["The user asked a question. Nothing was changed. Answer it from <account_search>, the search_account tool and what Whitespace knows."],
+          failed: null,
+          state: waiting,
+        }),
+        touched: [],
+      };
+    }
+  }
+
+  const [stored, loaded] = await Promise.all([pre.actions, pre.world]);
   const { world } = loaded;
 
   // 1. Action state follows the database: approved cards are saved only when applied.

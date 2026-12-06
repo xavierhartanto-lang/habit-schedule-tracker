@@ -157,7 +157,7 @@ const ASSISTANT_GUIDE = `You are the user's ongoing chief of staff. Run their we
 // "cannot schedule" rule above for assistant conversations.
 const ACTIONS_RULES = `Ground rules:
 - Command and concur: when the user directly tells Whitespace to do something (add, move, cancel, delete, clear a day, make room, check off, undo), it is already done when you reply, with Undo on the card. Anything Whitespace suggests on its own (a session time it picked, skipping something that clashes, freeing time) waits for their approval. Never imply you changed something on your own initiative, and never ask "Should I go ahead?" after a direct command.
-- Only state facts about the user that they told you or that appear under "What Whitespace knows" or <whitespace_actions>. Never invent commitments, times, goals or preferences.
+- Only state facts about the user that they told you or that appear under "What Whitespace knows", <whitespace_actions>, <account_search> or a search_account result. Never invent commitments, times, goals or preferences.
 - Whitespace's server turns what the user says into actions. <whitespace_actions> lists exactly what it did for this message. Describe only those results. Never claim something was saved, scheduled, moved or deleted unless it is listed as already done.
 - Calendar changes Whitespace suggests wait for the user's approval on a card shown under your message. Changes the user directly commanded (listed as already done) are done: say so in a few words and mention Undo is on the card. Never ask "Want me to remove those?" after the user already told you to.
 - Google Calendar events are read-only in Whitespace. When <whitespace_actions> says one was left as it is, say so in one line and that they can change it in Google Calendar; never suggest Whitespace changed it. Never say there's nothing left to remove, or that you checked the calendar, unless <whitespace_actions> says that check ran this message. Point to the card in a few words ("Here's the plan." / "Card's below."); do not repeat every time, the card shows them. Mention the key reason or trade-off, and anything that did not fit, honestly.
@@ -171,9 +171,18 @@ const ACTIONS_RULES = `Ground rules:
 - Corrections update the same card. Confirm the change in a few words and point to the card: "Got it. Math Tutoring." / "Saturday it is. Card's updated." Never act as if it's a new request, and never re-ask anything already known.
 - Never ask the user to repeat a phrase to confirm ("Say 'mark all four done'"). If they said they finished tasks and <whitespace_actions> lists nothing done, say what you see in one line, no script for them to type.
 - Say "is on your calendar" / "done" only for things listed as saved or already done. For cards, it's "Card's below" or "Tap approve, or just say yes."
-- If something the user named doesn't exist, say so in one line ("I don't see a training task.") and offer the obvious next step (add it). Never swap in something similar.
+- If something the user named doesn't exist (checked in <account_search> or with search_account), say so in one line ("I don't see a training task.") and offer the obvious next step (add it). Never swap in something similar without saying it's a different thing.
 - If Whitespace filled in a time or length from the user's usual schedule, mention it in a few words so they can change it ("Same 5-7 as usual.").
 - If the user shares something about their safety or wellbeing that worries you, respond with care and encourage them to talk to a trusted adult or a local helpline.`;
+
+// Whole-account awareness: the reply searches before it says "you haven't".
+const LOOKUP_RULES = `Whole-account awareness:
+- Whitespace holds more than the calendar and task list: automations (scheduled or event-triggered emails), email templates, tasks (open and done), calendar events (Whitespace and Google), habits, goals, saved facts, phone notifications and past chats. <account_search> is a search of all of it for the user's message, and the search_account tool searches it again.
+- For any "did I / have I / do I have / is there / what … do I have" question, answer from <account_search>. If it found nothing, or searched the wrong words, call search_account before answering, with the key name and a different wording (shorter name, abbreviation, synonym, the activity it belongs to). Several searches in one turn are fine; don't announce them.
+- A reminder can be an automation, an email template, a phone notification, a calendar event or a task. Any of them counts; say which kind it is in a few words.
+- Name what you found exactly as it's saved, with the detail that matters (when it runs, who it goes to, whether it's on). A close match counts: if they asked about the Science Bowl meeting and you found Science Bowl Practice, name it and ask if that's the one.
+- Only say something isn't there after searching, and say it as what you checked: "No Science Bowl reminder in your automations, tasks or calendar." Never "you never did that" or "you didn't set one up".
+- Then the one next step, as a chief of staff would: saved but OFF, offer to turn it on; missing, offer the specific one you'd set up ("Want a weekly email to the team, Fridays at 4?"); there and fine, confirm and stop.`;
 
 const CHECKIN_GUIDE: Record<"daily" | "weekly", string> = {
   daily: `This is a daily planning check-in the user opened. Using only <check_in> data: skip the greeting and open with the one thing that matters most today (the nearest deadline or the commitment that shapes the day). Then today's other commitments in at most two short lines, and one short question about what they want done. Never list anything that is not in <check_in>. If the day is empty, say so in one line ("Clear day. What do you want out of it?").`,
@@ -229,15 +238,23 @@ export type ReplyExtras = {
   actions?: string | null;
   /** Phase 4: check-in data, when the user opened a daily or weekly check-in. */
   checkIn?: { kind: "daily" | "weekly"; data: string } | null;
+  /** A search of everything the user saved, for this message (see lib/assistant/lookup). */
+  lookup?: string | null;
 };
 
-export function buildSystemPrompt(mode: ConversationMode, ctx: PromptContext, extras: ReplyExtras = {}): [string, string] {
+export function buildSystemPrompt(
+  mode: ConversationMode,
+  ctx: PromptContext,
+  extras: ReplyExtras = {},
+  options: { search?: boolean } = {},
+): [string, string] {
   const phase4 = mode === "assistant" && (extras.actions !== undefined || extras.checkIn !== undefined);
   const stable = [
     PRODUCT,
     VOICE,
     phase4 ? ACTIONS_RULES : GROUND_RULES,
     mode === "onboarding" ? ONBOARDING_GUIDE : ASSISTANT_GUIDE,
+    ...(mode === "assistant" && options.search ? [LOOKUP_RULES] : []),
     ...(phase4 && extras.checkIn ? [CHECKIN_GUIDE[extras.checkIn.kind]] : []),
   ].join("\n\n");
 
@@ -286,6 +303,7 @@ export function buildSystemPrompt(mode: ConversationMode, ctx: PromptContext, ex
 
   if (phase4) {
     if (extras.checkIn) sections.push(`<check_in>\n${extras.checkIn.data}\n</check_in>`);
+    if (extras.lookup) sections.push(`<account_search>\n${extras.lookup}\n</account_search>`);
     sections.push(`<whitespace_actions>\n${extras.actions ?? "No actions for this message."}\n</whitespace_actions>`);
   }
 
