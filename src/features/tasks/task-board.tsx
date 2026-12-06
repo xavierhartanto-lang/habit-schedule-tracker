@@ -31,9 +31,12 @@ import {
 import type { LifeAreaRecord, Task, TaskPriority, TaskRepeat, TaskStatus } from "@/lib/domain/types";
 import { formatDuration } from "@/lib/scheduling/time";
 import { cn } from "@/lib/utils/cn";
-import { CalendarPlus, Check, CircleCheck, Clock, Flag, ListTree, Plus, Repeat, SlidersHorizontal, Target, Trash2, X } from "lucide-react";
+import { CalendarPlus, CircleCheck, Clock, Flag, ListTree, Plus, Repeat, SlidersHorizontal, Target, Trash2, X } from "lucide-react";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { removeTask, saveTask, setTaskDone } from "./actions";
+import { celebrate, dismissCelebration } from "@/features/celebrate/celebrate";
+import { TickMark } from "@/features/celebrate/tick";
+import { taskFinishRequests } from "@/lib/celebrate/finish";
 import { DidYouDoIt } from "./did-you-do-it";
 import { formatDue } from "./format";
 import { PRIORITY_LABEL, PriorityDot, PriorityPicker, PriorityTag } from "./priority";
@@ -119,11 +122,13 @@ export function TaskBoard({
     startToggle(async () => {
       setToggleError(null);
       const done = t.status !== "done";
+      if (!done) dismissCelebration();
       // A repeating task stays open. The check moves it to the next day.
       if (done && t.repeat) setOptimistic({ id: t.id, status: "todo", dueAt: nextRepeatDue(t.repeat, todayKey, t.dueAt, timeZone) });
       else setOptimistic({ id: t.id, status: done ? "done" : "todo" });
       const r = await setTaskDone(t.id, done);
       if (!r.ok) setToggleError(r.error);
+      else if (r.finish) celebrate(taskFinishRequests(r.finish));
     });
 
   const setF = <K extends keyof TaskFilter>(k: K, v: TaskFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
@@ -356,12 +361,12 @@ function TaskRow({
         onClick={onToggle}
         disabled={disabled}
         className={cn(
-          "hit-area mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-md border-[1.5px] transition-[background-color,border-color,transform] duration-150 active:scale-90 pointer-coarse:size-[22px] pointer-coarse:mt-0",
+          "hit-area relative mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-md border-[1.5px] transition-[background-color,border-color,transform] duration-150 active:scale-90 pointer-coarse:size-[22px] pointer-coarse:mt-0",
           done ? "border-transparent bg-ink text-bg" : "border-border-strong hover:border-accent",
           t.status === "in_progress" && "border-accent bg-accent-soft",
         )}
       >
-        {done && <Check className="size-3" strokeWidth={3} />}
+        <TickMark on={done} className="size-3" />
       </button>
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
         <span className={cn("block text-sm text-ink", done && "text-ink-3 line-through decoration-ink-3/40")}>{t.title}</span>

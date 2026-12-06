@@ -1,6 +1,8 @@
 "use client";
 
 import { Field, Input, TextArea } from "@/components/ui";
+import { celebrate, dismissCelebration } from "@/features/celebrate/celebrate";
+import type { CelebrationRequest } from "@/lib/celebrate/rules";
 import { buttonClasses } from "@/components/ui/button";
 import { formatDuration } from "@/lib/scheduling/time";
 import { dateKeyInZone, formatDateKey, formatTimeInZone, timeKeyInZone, zonedToUtc } from "@/lib/scheduling/zoned";
@@ -145,6 +147,15 @@ export function describeResult(result: Extract<PlanActionResult, { ok: true }>, 
   return { tone: "ok", text: done === 1 ? "Approved." : `Approved ${done}.` };
 }
 
+/** Approving two or more calendar blocks at once is a plan worth a small toast; one event is just a tick. */
+function planCelebration(result: Extract<PlanActionResult, { ok: true }>): CelebrationRequest | null {
+  const placed = result.results.filter(
+    (r) => r.outcome === "applied" && result.plan.items.some((i) => i.id === r.itemId && i.group === "calendar" && !REMOVALS.has(i.action)),
+  ).length;
+  if (placed < 2) return null;
+  return { kind: "plan_set", title: `${placed} blocks on your calendar`, key: `plan_set:${result.plan.id}` };
+}
+
 export function PlanCard({
   plan: initialPlan,
   actions,
@@ -193,6 +204,8 @@ export function PlanCard({
         return;
       }
       setFeedback(describeResult(result, verb));
+      if (verb === "approve") celebrate(planCelebration(result));
+      if (verb === "undo") dismissCelebration();
       after?.();
     });
   };

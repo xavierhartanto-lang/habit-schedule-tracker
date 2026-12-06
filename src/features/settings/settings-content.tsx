@@ -14,6 +14,7 @@ import type { GoogleStatus } from "@/features/google/types";
 import { listLifeAreas } from "@/lib/db/life-areas";
 import { getGoogleConfig } from "@/lib/google/api";
 import { NotificationsCard } from "@/features/notifications/notifications-card";
+import { CelebrationsCard } from "@/features/celebrate/celebrations-card";
 import { vapidPublicKey } from "@/features/notifications/server/push";
 import { getNotificationSettings, isMissingNotificationTables } from "@/lib/db/notifications";
 import { DEFAULT_NOTIFICATION_SETTINGS, type NotificationSettings } from "@/lib/notifications/plan";
@@ -118,6 +119,7 @@ export async function SettingsContent() {
         ready={notifications.ready}
         disabled={!user}
       />
+      <CelebrationsCard />
       <PreferencesForm prefs={prefs ?? DEFAULT_PREFERENCES} disabled={!user} />
     </div>
   );

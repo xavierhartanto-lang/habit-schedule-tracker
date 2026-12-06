@@ -20,9 +20,12 @@ import { areaColors, findArea } from "@/lib/domain/life-areas";
 import { WEEKDAYS, type Habit, type HabitCadence, type LifeAreaRecord, type Weekday } from "@/lib/domain/types";
 import { addDaysToKey, dateKeyInZone, formatDateKey, weekKeys } from "@/lib/scheduling/zoned";
 import { cn } from "@/lib/utils/cn";
-import { Check, ChevronDown, Plus, Repeat, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Repeat, Trash2 } from "lucide-react";
 import { useOptimistic, useState, useTransition } from "react";
 import { removeHabit, saveHabit, setHabitDay } from "./actions";
+import { celebrate, dismissCelebration } from "@/features/celebrate/celebrate";
+import { TickMark } from "@/features/celebrate/tick";
+import { habitCheckRequests } from "@/lib/celebrate/finish";
 
 const DAY_NAMES: Record<Weekday, string> = {
   mo: "Monday",
@@ -71,9 +74,13 @@ export function HabitBoard({
   const toggle = (habitId: string, date: string, done: boolean) =>
     start(async () => {
       setError(null);
+      // Habits celebrate milestones only (weekly target, every habit today); a plain check is just the tick.
+      const wins = done ? habitCheckRequests({ before: optimistic, habitId, date, todayKey, weekStartsOn }) : [];
+      if (!done) dismissCelebration();
       apply({ habitId, date, done });
       const r = await setHabitDay(habitId, date, done);
       if (!r.ok) setError(r.error);
+      else celebrate(wins);
     });
 
   return (
@@ -206,7 +213,7 @@ function HabitRow({
                   aria-pressed={isDone}
                   aria-label={`${formatDateKey(k, { weekday: "long", month: "short", day: "numeric" })}: ${isDone ? "done" : "not done"}${planned ? "" : " (not planned)"}`}
                   className={cn(
-                    "grid size-7 place-items-center rounded-md border transition-[background-color,border-color,transform] duration-150 active:scale-90 disabled:cursor-default pointer-coarse:size-9 pointer-coarse:rounded-lg",
+                    "relative grid size-7 place-items-center rounded-md border transition-[background-color,border-color,transform] duration-150 active:scale-90 disabled:cursor-default pointer-coarse:size-9 pointer-coarse:rounded-lg",
                     !isDone && !future && "hover:border-ink-3",
                     !planned && !isDone && "border-dashed opacity-60",
                     future && "opacity-40",
@@ -214,7 +221,7 @@ function HabitRow({
                   )}
                   style={isDone ? { background: color, borderColor: color } : { borderColor: "var(--border-strong)" }}
                 >
-                  {isDone && <Check className="size-3.5 text-on-accent" strokeWidth={3} />}
+                  <TickMark on={isDone} className="size-3.5 text-on-accent" rounded="rounded-md pointer-coarse:rounded-lg" />
                 </button>
                 {/* Phones have no column header, so each square names its day. */}
                 <span aria-hidden className={cn("text-[10px] font-medium leading-none sm:hidden", k === todayKey ? "text-accent" : "text-ink-3")}>

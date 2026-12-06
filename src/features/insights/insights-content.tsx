@@ -2,6 +2,8 @@ import { Notice } from "@/components/ui";
 import { unstable_rethrow } from "next/navigation";
 import { loadPlanningContext, type PlanningContext } from "@/features/shared/planning-context";
 import { loadWins, type WinsData } from "./server/wins";
+import { CelebrateOnMount } from "@/features/celebrate/celebrate-on-mount";
+import type { WeekWins } from "@/lib/insights/wins";
 import { AskAboutWeek, DoneCard, GoalsCard, HabitsCard, HighlightCard, TimeCard, WinsHero } from "./wins-view";
 
 /**
@@ -26,8 +28,10 @@ export async function InsightsContent({ searchParams }: { searchParams: Promise<
   if (ctx.state !== "ready" || !data) return <Notice>Sign in to see your week.</Notice>;
 
   const w = week === "last" ? data.lastWeek : data.thisWeek;
+  const wrap = weekWrapped(data.lastWeek);
   return (
     <div className="space-y-5 lg:space-y-6">
+      {wrap && <CelebrateOnMount request={wrap} />}
       <WinsHero wins={w} />
       <div className="grid gap-5 lg:grid-cols-5 lg:gap-6">
         <div className="space-y-5 lg:col-span-2 lg:space-y-6">
@@ -48,4 +52,12 @@ export async function InsightsContent({ searchParams }: { searchParams: Promise<
       </div>
     </div>
   );
+}
+
+/** The first Insights visit of a new week wraps the last one, once, if there's something to wrap. */
+function weekWrapped(w: WeekWins) {
+  if (w.total < 3) return null;
+  const n = (count: number, one: string, many = `${one}s`) => (count ? `${count} ${count === 1 ? one : many}` : null);
+  const detail = [n(w.tasks.length, "task"), n(w.habitCheckIns, "habit check-in"), n(w.sessions.count, "session")].filter(Boolean).join(" · ");
+  return { kind: "week_wrapped" as const, title: `${w.total} things done`, detail, key: `week_wrapped:${w.weekStart}` };
 }

@@ -274,7 +274,7 @@ function Block({
           {c.sessionId && !done && (live || past) && (
             <div className="mt-2">
               {/* Keyed by outcome so a refresh (e.g. the task was checked off elsewhere) shows the saved answer. */}
-              <SessionOutcomeChips key={c.outcome ?? "none"} id={c.sessionId} outcome={c.outcome ?? null} />
+              <SessionOutcomeChips key={c.outcome ?? "none"} id={c.sessionId} outcome={c.outcome ?? null} title={c.title} />
             </div>
           )}
         </div>
