@@ -15,7 +15,8 @@ import { AREAS, TODAY, TZ, emptyRefs, event, world } from "./fixtures";
  *   WHITESPACE_LIVE_EVAL=1 npx vitest run src/lib/assistant/__tests__/judgment.live.test.ts
  *
  * Needs ANTHROPIC_API_KEY (and the usual model env) in .env.local or the shell.
- * Add a case here whenever the assistant asks something obvious.
+ * Add a case here whenever the assistant asks something obvious. The
+ * "everyday" table is the breadth check: varied requests no rule names.
  * Today is Wednesday 2026-11-18 in Los Angeles; "next week" is Nov 23-29.
  */
 
@@ -66,7 +67,7 @@ async function run(text: string): Promise<{ question: string | null; results: As
 function expectNoObviousQuestion(r: { question: string | null; results: Assessment[] }) {
   expect(r.question).toBeNull();
   const asked = r.results.flatMap((a) => (a.status === "needs" ? [`${a.clarify.field}: ${a.clarify.question}`] : []));
-  expect(asked.filter((q) => /^(recurrence|duration|scope|amount)/.test(q))).toEqual([]);
+  expect(asked.filter((q) => /^(recurrence|duration|scope|amount|date|time|deadline|other)/.test(q))).toEqual([]);
 }
 
 const events = (r: { results: Assessment[] }) =>
@@ -122,5 +123,34 @@ describe.skipIf(!process.env.WHITESPACE_LIVE_EVAL)("live judgment eval (real pla
   it("studying for a final needs no 'how much time?' question", async () => {
     const r = await run("I need to study for my chem final next Friday");
     expectNoObviousQuestion(r);
+  });
+
+  // Breadth: everyday requests no rule names. A sensible assistant needs no
+  // follow-up for any of them (each has a day and time, or needs none).
+  it.each([
+    "Haircut Saturday at 1",
+    "I'm volunteering at the food bank Sunday 9 to noon",
+    "Babysitting the Parks' kids Friday night at 7",
+    "Driving lesson tomorrow at 5",
+    "Grandma's birthday dinner Sunday at 6",
+    "Movie with Jake Saturday at 8",
+    "Pick up my cap and gown Thursday after school",
+    "Mock trial practice every Wednesday at 6",
+    "I work at the boba shop Saturdays 12 to 5",
+    "Orthodontist next Monday at 3:30",
+    "Study group for APUSH Thursday at 7",
+    "Remind me to call the counselor tomorrow",
+    "Add a task to finish my Common App essay",
+    "I need to practice my speech a few times before Friday",
+    "Get groceries for mom tomorrow after school",
+    "Robotics fundraiser bake sale Saturday at 10",
+    "Gym before school on Monday, Wednesday and Friday",
+    "Clean my room this weekend",
+    "Physics lab report due Thursday",
+    "Help my brother with his science project Sunday afternoon at 2",
+  ])("everyday: '%s' needs no obvious question", async (text) => {
+    const r = await run(text);
+    expectNoObviousQuestion(r);
+    expect(r.results.some((a) => a.status === "ready")).toBe(true);
   });
 });

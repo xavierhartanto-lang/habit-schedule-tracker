@@ -1194,4 +1194,34 @@ describe("Common sense", () => {
     expect(r.clarify).toBeNull();
     expect(r.said).toContain("About 4 hours in total.");
   });
+
+  // Everyday things no list names: the model estimates the length and says so; nothing is asked.
+  it.each([
+    ["Haircut Saturday at 1", "Haircut", { weekday: "sa" }, "13:00", 30, "About 30 minutes, once.", "2026-11-21 13:00-13:30"],
+    ["Volunteering at the food bank Sunday at 9", "Food Bank Volunteering", { weekday: "su" }, "09:00", 180, "About 3 hours, once.", "2026-11-22 09:00-12:00"],
+    ["Babysitting the Parks' kids Friday at 7", "Babysitting", { weekday: "fr" }, "19:00", 180, "About 3 hours, once.", "2026-11-20 19:00-22:00"],
+    ["Driving lesson tomorrow at 5", "Driving Lesson", { day_offset: 1 }, "17:00", 60, "About an hour.", "2026-11-19 17:00-18:00"],
+  ] as const)("cs everyday. '%s' gets a sensible length and no question", async (text, title, day, start, minutes, assumption, expected) => {
+    const r = await say(text, () => [
+      w("create_event", text, { title, date: date(day), start_time: start, duration_minutes: minutes, recurrence: "once", assumption }),
+    ]);
+    expect(r.clarify).toBeNull();
+    const added = named(title)[0] ?? pending().find((i) => i.title === title);
+    expect(added).toBeDefined();
+    if (named(title)[0]) expect(when(named(title)[0])).toBe(expected);
+    expect(r.said).toContain(assumption);
+  });
+
+  it("cs 7. Something no list knows, with nothing estimated by the model, still gets a default instead of a question", async () => {
+    const r = await say("Add pottery Saturday at 2", () => [w("create_event", "Add pottery Saturday at 2", { title: "Pottery", date: date({ weekday: "sa" }), start_time: "14:00" })]);
+    expect(r.clarify).toBeNull();
+    expect(when(named("Pottery")[0])).toBe("2026-11-21 14:00-15:00");
+    expect(r.said).toContain('Just this Saturday. Say "every week" to make it repeat.');
+    expect(r.said).toContain("Set for an hour.");
+  });
+
+  it("cs 8. A start time nobody gave is still asked: guessing it would be wrong", async () => {
+    const r = await say("Add a haircut Saturday", () => [w("create_event", "Add a haircut Saturday", { title: "Haircut", date: date({ weekday: "sa" }), recurrence: "once", duration_minutes: 30 })]);
+    expect(r.clarify?.field).toBe("time");
+  });
 });
