@@ -56,7 +56,7 @@ describe("volleyball: one question at a time, nothing asked twice", () => {
     return { out, assessments, next: nextDrafts(drafts, out.consumedDrafts, assessments, NOW) };
   };
 
-  it("asks for the day, then repeat, then duration, then proposes the event", () => {
+  it("asks only for the day, then fills repeat and length with common sense", () => {
     // 1. "I have volleyball at 6."
     const t1 = userTurn("I have volleyball at 6.", [wire({ type: "create_event", title: "Volleyball", evidence: "volleyball at 6", start_time: "18:00", area: "Sports" })], []);
     expect(t1.next.clarify?.field).toBe("date");
@@ -64,43 +64,41 @@ describe("volleyball: one question at a time, nothing asked twice", () => {
     expect(t1.next.drafts).toHaveLength(1);
     const d1 = t1.next.drafts[0];
 
-    // 2. "Thursday." (a follow-up: grounded through the draft)
+    // 2. "Thursday." No "every Thursday or just this one?" and no "how long?": a sensible default, said on the card.
     const t2 = userTurn("Thursday.", [wire({ type: "create_event", draft_id: d1.id, evidence: "Thursday", date: date({ weekday: "th" }) })], t1.next.drafts);
-    expect(t2.next.clarify?.field).toBe("recurrence");
-    expect(t2.next.clarify?.question).toBe("Is that every Thursday or just this Thursday?");
-    expect(t2.next.clarify?.choices).toEqual(["Every Thursday", "Just this week"]);
-    // The start time from turn 1 is remembered.
-    expect(t2.next.drafts[0].intent.startTime).toBe("18:00");
-
-    // 3. "Every Thursday."
-    const t3 = userTurn("Every Thursday.", [wire({ type: "create_event", draft_id: d1.id, evidence: "Every Thursday", recurrence: "weekly", days: ["th"] })], t2.next.drafts);
-    expect(t3.next.clarify?.field).toBe("duration");
-    expect(t3.next.clarify?.question).toBe("How long does volleyball usually last?");
-
-    // 4. "About 2 hours."
-    const t4 = userTurn("About 2 hours.", [wire({ type: "create_event", draft_id: d1.id, evidence: "2 hours", duration_minutes: 120 })], t3.next.drafts);
-    expect(t4.next.clarify).toBeNull();
-    expect(t4.next.drafts).toHaveLength(0);
-    const ready = t4.assessments[0];
-    expect(ready.status).toBe("ready");
+    expect(t2.next.clarify).toBeNull();
+    const ready = t2.assessments[0];
     if (ready.status !== "ready" || ready.spec.kind !== "event") throw new Error("expected event");
     expect(ready.spec).toMatchObject({
       title: "Volleyball",
       date: "2026-11-19",
       startTime: "18:00",
       endTime: "20:00",
-      rrule: "FREQ=WEEKLY;BYDAY=TH",
-      recurrenceText: "Every Thursday",
+      rrule: null,
       lifeAreaId: w.areas[1].id,
     });
+    expect(ready.spec.assumed).toContain('Just this Thursday. Say "every week" to make it repeat.');
+    expect(ready.spec.assumed).toContain("Set for 2 hours.");
+  });
+
+  it("a routine said as one ('every Thursday at 6') repeats, with no questions", () => {
+    const t = userTurn("Volleyball every Thursday at 6, 2 hours", [
+      wire({ type: "create_event", title: "Volleyball", evidence: "Volleyball every Thursday at 6, 2 hours", start_time: "18:00", duration_minutes: 120, recurrence: "weekly", days: ["th"] }),
+    ], []);
+    expect(t.next.clarify).toBeNull();
+    const ready = t.assessments[0];
+    if (ready.status !== "ready" || ready.spec.kind !== "event") throw new Error("expected event");
+    expect(ready.spec).toMatchObject({ rrule: "FREQ=WEEKLY;BYDAY=TH", recurrenceText: "Every Thursday", endTime: "20:00" });
   });
 
   it("lets the user correct an earlier answer", () => {
-    const t1 = userTurn("Volleyball Thursday at 6", [wire({ type: "create_event", title: "Volleyball", evidence: "Volleyball Thursday at 6", start_time: "18:00", date: date({ weekday: "th" }) })], []);
+    const t1 = userTurn("Volleyball at 6", [wire({ type: "create_event", title: "Volleyball", evidence: "Volleyball at 6", start_time: "18:00" })], []);
     const d = t1.next.drafts[0];
-    const t2 = userTurn("actually it's at 7, every week", [wire({ type: "create_event", draft_id: d.id, evidence: "at 7", start_time: "19:00", recurrence: "weekly", days: ["th"] })], t1.next.drafts);
-    expect(t2.next.drafts[0].intent.startTime).toBe("19:00");
-    expect(t2.next.clarify?.field).toBe("duration");
+    const t2 = userTurn("actually it's at 7, every Thursday", [wire({ type: "create_event", draft_id: d.id, evidence: "at 7, every Thursday", start_time: "19:00", recurrence: "weekly", days: ["th"] })], t1.next.drafts);
+    expect(t2.next.clarify).toBeNull();
+    const ready = t2.assessments[0];
+    if (ready.status !== "ready" || ready.spec.kind !== "event") throw new Error("expected event");
+    expect(ready.spec).toMatchObject({ startTime: "19:00", rrule: "FREQ=WEEKLY;BYDAY=TH" });
   });
 
   it("stops asking about the same field after two tries", () => {
@@ -154,16 +152,18 @@ describe("other intents", () => {
     if (a.status === "needs") expect(a.clarify.choices).toEqual(["Chemistry worksheet", "Chemistry lab"]);
   });
 
-  it("never invents a study amount", () => {
+  it("no study amount given: a sensible amount, said on the card, never a question", () => {
     const a = assessIntent(intent({ type: "plan_time", title: "Study for chemistry", evidence: "study for chemistry" }), world());
-    expect(a.status).toBe("needs");
-    if (a.status === "needs") expect(a.clarify.field).toBe("amount");
+    if (a.status !== "ready" || a.spec.kind !== "plan_time") throw new Error("expected plan_time");
+    expect(a.spec.amount).toEqual({ type: "total", minutes: 120 });
+    expect(a.spec.assumed).toBe("About 2 hours in total.");
   });
 
-  it("asks for session length when only a count was given", () => {
+  it("a count with no length: 45-minute sessions, said on the card", () => {
     const a = assessIntent(intent({ type: "plan_time", title: "Piano", evidence: "practice piano twice", amount_kind: "sessions", session_count: 2 }), world());
-    expect(a.status).toBe("needs");
-    if (a.status === "needs") expect(a.clarify.question).toBe("How long should each piano session be?");
+    if (a.status !== "ready" || a.spec.kind !== "plan_time") throw new Error("expected plan_time");
+    expect(a.spec.amount).toEqual({ type: "sessions", count: 2, minutesEach: 45 });
+    expect(a.spec.assumed).toBe("45 minutes each.");
   });
 
   it("creates a repeating task and can turn the repeat on later", () => {

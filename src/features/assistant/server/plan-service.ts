@@ -24,6 +24,8 @@ import { parsePayload, toOp, type Op } from "@/lib/assistant/ops";
 import { isLookupQuestion } from "@/lib/assistant/lookup";
 import { buildPlannerUserPrompt, namingContext, plannerResultBlock, type PlannerKnowledge } from "@/lib/assistant/planner-prompt";
 import { applyPreferenceChanges } from "@/lib/assistant/prefs";
+import { carryWeek, formatBells } from "@/lib/assistant/common-sense";
+import { getSchoolSchedule } from "@/lib/db/school-schedules";
 import { sendApprovedEmail } from "@/features/google/server/mail";
 import { DataValidationError, SupabaseNotConfiguredError } from "@/lib/db/client";
 import { getEvent, linkSessionsToTask, markPastSessionsDone } from "@/lib/db/events";
@@ -82,16 +84,29 @@ export type LoadedWorld = {
   events: Commitment[];
   openTasks: Awaited<ReturnType<typeof loadSchedulingBase>>["openTasks"];
   preferences: SchedulingPreferences;
+  /** The bell schedule as planner text, so "7th period" has a time. */
+  bells: string;
 };
+
+/** The saved bell schedule as text. Never blocks planning: missing or broken means "Not set up." */
+async function loadBells(userId: string): Promise<string> {
+  try {
+    const stored = await getSchoolSchedule(userId);
+    return stored.status === "saved" ? formatBells(stored.schedule) : "Not set up.";
+  } catch {
+    return "Not set up.";
+  }
+}
 
 export async function loadWorld(userId: string, now: Date): Promise<LoadedWorld> {
   // From a week back, so "clean up this week" also sees the days already gone by.
   const windowStart = new Date(now.getTime() - 8 * 86_400_000).toISOString();
   const windowEnd = new Date(now.getTime() + 62 * 86_400_000).toISOString();
-  const [base, prefs, areas] = await Promise.all([
+  const [base, prefs, areas, bells] = await Promise.all([
     loadSchedulingBase(userId, { start: windowStart, end: windowEnd }),
     getPreferences(userId),
     listLifeAreas(userId),
+    loadBells(userId),
   ]);
   const timeZone = base.timeZone;
   const todayKey = dateKeyInZone(now, timeZone);
@@ -130,6 +145,7 @@ export async function loadWorld(userId: string, now: Date): Promise<LoadedWorld>
     events: base.events,
     openTasks: base.openTasks,
     preferences: base.preferences,
+    bells,
   };
 }
 
@@ -406,6 +422,7 @@ export async function planTurn(input: {
       recentHistory,
       newUserText: input.userText,
       knowledge: input.knowledge,
+      bells: loaded.bells,
     }),
   });
   if (interpreted.dropped.length) console.info("[plan] dropped intents", interpreted.dropped);
@@ -413,7 +430,7 @@ export async function planTurn(input: {
 
   // 3. Corrections the model didn't link ("It's math tutoring") still join their action.
   const consumed = [...interpreted.consumedDrafts];
-  const intents: Intent[] = dedupeIntents(interpreted.intents).map((intent) => {
+  const intents: Intent[] = dedupeIntents(interpreted.intents).map(carryWeek(input.userText)).map((intent) => {
     const linked = linkCorrection(intent, input.userText, actions);
     if (!linked) return intent;
     const action = actions.find((a) => a.id === linked)!;
@@ -453,6 +470,9 @@ export async function planTurn(input: {
   const assessments = separateSharedTargets(prepared.map((intent) => assessIntent(intent, world)), world).map((a) => {
     const intent = a.intent;
     if (a.status === "skip" && a.note) notes.push(a.note);
+    if (a.status === "ready" && (a.spec.kind === "event" || a.spec.kind === "plan_time") && a.spec.assumed) {
+      notes.push(`Whitespace assumed this for ${a.spec.title}: ${a.spec.assumed} Mention it in a few words so they can correct it. Do not ask about it.`);
+    }
     const dup = duplicateNote(a, actions, loaded);
     if (dup) {
       notes.push(dup);

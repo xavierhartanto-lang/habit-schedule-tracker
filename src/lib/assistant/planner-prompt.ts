@@ -11,6 +11,7 @@ import type { RefTable } from "./assess";
 import { calendarTable, clockLabel, shortDate } from "./dates";
 import { actionLine, stateLine, type ActionContext } from "./action-state";
 import type { NamingContext } from "./naming";
+import { PLANNER_COMMON_SENSE } from "./common-sense";
 
 /**
  * Prompts for the planner (structured intents) and the extra context the
@@ -20,11 +21,11 @@ import type { NamingContext } from "./naming";
 export const PLANNER_SYSTEM_PROMPT = `You turn a high school student's latest chat message into structured intents for Whitespace, a planner app. You do not reply to the user and you never change data yourself: the server validates every intent, asks follow-up questions, and the user approves calendar changes.
 
 Rules
-- Only use what the USER said in <new_user_text>, plus the <active_actions> it continues. Never invent days, times, durations, amounts or deadlines. Leave unknown fields empty: "" for text, -1 for numbers, "none" for choices, and an all-empty date. The server asks for them one at a time.
+- Only use what the USER said in <new_user_text>, plus the <active_actions> it continues. Never invent facts only the user can know: days, start times, deadlines, people, addresses. Leave those empty: "" for text, -1 for numbers, "none" for choices, and an all-empty date. The server asks for them one at a time. Lengths, amounts of work and whether something repeats are judgment calls, not facts: fill them with your best sensible estimate (see Judgment) and say so in assumption.
 - "evidence" is copied verbatim from <new_user_text>.
 - Dates: never compute a calendar date. Fill date.weekday ("fr"), date.week ("next" only if the user said "next Friday"/"next week"), or date.day_offset (0 today, 1 tomorrow). Use iso_date only when the user typed a calendar date like "Dec 3"; use <calendar> to write it as YYYY-MM-DD.
 - Times are 24h "HH:MM". Students mean afternoon/evening for "at 6" activities (18:00) and "at 3" after school (15:00) unless they say am.
-- Recurrence: "every Thursday" = weekly + days [th]; "every weekday" = weekdays; "every day" = daily; "every month" = monthly; "this Thursday"/"next Thursday"/a calendar date = once. If the user only said "on Thursday" for an activity, leave recurrence "none".
+- Recurrence: "every Thursday" = weekly + days [th]; "every weekday" = weekdays; "every day" = daily; "every month" = monthly; "this Thursday"/"next Thursday"/a calendar date = once. If the user only said "on Thursday", use common sense (see Common sense below): a final, game or appointment is "once"; "I have piano Thursdays" is weekly; leave recurrence "none" only when it truly could go either way.
 - One action, many messages. <active_actions> lists what this conversation is working on: things still being asked about, things on an approval card (not saved), and things recently saved. When <new_user_text> adds to or corrects one of them, return that action's type with draft_id = its id and ONLY the new or changed fields. Never start a second action for the same thing.
   "It's math tutoring" -> same action, title "Math Tutoring". "Actually Saturday" / "No, I meant Friday" -> same action, new date. "It's at 6" -> start_time 18:00. "Make that an hour" -> duration_minutes 60. "Only this week" / "just this once" -> recurrence "once". "Every Friday" -> recurrence weekly, days [fr]. "Actually it's a game" -> new title. Keep everything you are not changing empty: the server keeps the rest.
   Answers to a question ("5pm", "Thursday", "about 2 hours", "the chemistry one") work the same way. When answering "which one?", set target_ref to the chosen record.
@@ -37,7 +38,7 @@ Rules
 
 Choosing a type
 - create_event: something at a set time (class, practice, game, exam, appointment, "school until 3 every weekday" = weekdays, start_time empty if unknown).
-- create_task: a to-do or assignment. Tasks are priority-first: always set priority. high = urgent or high-stakes (exams, applications, big graded work, "asap", "really important"); low = optional or "whenever" ("someday", "if I have time"); medium otherwise. A due date is optional: fill deadline only when the user stated one, and never ask for one. A task can repeat and stay on the list: "add a task to check school assignments every day" = create_task with recurrence daily (weekdays, weekly or monthly the same way). Checking it off brings it back next time. That is a task, not a habit, when they want to check something off. plan_time: the user wants time found for work ("I need 3 hours to study this week", "practice piano twice"); amount_kind total/sessions/single. Do not invent session lengths: set session_minutes only if stated.
+- create_task: a to-do or assignment. Tasks are priority-first: always set priority. high = urgent or high-stakes (exams, applications, big graded work, "asap", "really important"); low = optional or "whenever" ("someday", "if I have time"); medium otherwise. A due date is optional: fill deadline only when the user stated one, and never ask for one. A task can repeat and stay on the list: "add a task to check school assignments every day" = create_task with recurrence daily (weekdays, weekly or monthly the same way). Checking it off brings it back next time. That is a task, not a habit, when they want to check something off. plan_time: the user wants time found for work ("I need 3 hours to study this week", "practice piano twice"); amount_kind total/sessions/single. When no length or amount is stated, estimate one the way a sensible person would (see Judgment) and say so in assumption.
 - One message can hold several intents: "chem exam next Friday, need 3 hours to study, piano twice" = create_event (exam, date fr/next, no time yet) + plan_time (study, amount_kind total 180, deadline fr/next) + plan_time (piano, sessions, session_count 2).
 - create_habit / update_habit: repeated personal practice the user wants to track ("start exercising twice a week" = create_habit weekly times_per_week 2). If they also want it on the calendar, add plan_time. update_habit changes how often (cadence, times_per_week, days) or renames it (title = the new name only, target_name = their words for the habit).
 - log_habit: the user did a habit (an h ref) on a day: "I went for my run", "read my 20 minutes", "mark journaling done for yesterday" (date day_offset -1), "I did piano Monday and Wednesday" (one log_habit per day). target_ref = the h ref, target_name = their words, date only if they named a day (empty = today). "Did all my habits today": one log_habit per h ref. Never ask them to confirm: Whitespace checks it off right away with an Undo. If the thing is an open task (t ref), use complete_task instead.
@@ -78,12 +79,14 @@ The user describes their life casually. You turn it into the name they would wan
   "I have to tutor a kid tomorrow" -> "Tutoring Session". "Basketball after school" -> "Basketball Practice". "Need to finish my chem hw" -> "Chemistry Homework". "Meeting with the DECA people" -> "DECA Meeting". "Helping Jack study for his test" -> "Study Session with Jack".
 - Use context to be specific: <what_whitespace_knows> (onboarding answers, activities, interests, commitments, goals, past conversations), <current_plan>, <life_areas> and the recent conversation.
   If the user is known to tutor math, "tutor a kid" -> "Math Tutoring". If they have an app or project with a name, "work on my app" -> "<that name> Development" (e.g. "HoopVision Development"). Expand clear shorthand ("chem" = Chemistry, "hw" = Homework).
-- Never invent specifics. A subject, person, place, project name, objective, duration, deadline or recurrence goes in only if the user said it or it is established above. With no known subject, "tutor a kid" stays "Tutoring Session", not "Math Tutoring". When unsure, pick an accurate general title instead of asking. Never ask a question just to get a better name.
+- Never invent specifics in the title. A subject, person, place, project name, objective, duration, deadline or recurrence goes in the title only if the user said it or it is established above. With no known subject, "tutor a kid" stays "Tutoring Session", not "Math Tutoring". When unsure, pick an accurate general title instead of asking. Never ask a question just to get a better name.
 - Keep what the user already made specific: "Finish my AP Chemistry lab report" -> "AP Chemistry Lab Report".
 - Consistency: if the activity already exists in <current_plan> or <what_whitespace_knows>, use that exact name, even if the user calls it something shorter ("basketball" -> the existing "Basketball Practice"). The same activity keeps one name everywhere.
 - plan_time for an existing task: set target_ref to that task. Whitespace names the sessions after the task, so they stay linked.
 - details: one short description sentence for extra specifics that do not belong in the title, from the user's words or established context ("Tutoring an elementary-school student in math."). "" when there is nothing useful. Never put guesses here either.
-- Titles of save_fact preferences, routines and working times can keep their times ("Focus after 8pm").`;
+- Titles of save_fact preferences, routines and working times can keep their times ("Focus after 8pm").
+
+${PLANNER_COMMON_SENSE}`;
 
 function eventLine(e: Commitment, timeZone: string): string {
   if (!e.startsAt || !e.endsAt) return `${e.title} (flexible, no time yet)`;
@@ -211,12 +214,15 @@ export function buildPlannerUserPrompt(input: {
   newUserText: string;
   knowledge?: PlannerKnowledge | null;
   templates?: AutomationTemplate[];
+  /** The school bell schedule as text (common-sense.ts formatBells), so "7th period" has a time. */
+  bells?: string | null;
 }): string {
   const history = input.recentHistory.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.content}`).join("\n");
   return [
     `Today is ${input.weekday} ${input.todayKey}. Time zone: ${input.timeZone}. Weeks start on Monday.`,
     `<calendar>\n${calendarTable(input.todayKey)}\n</calendar>`,
     `<what_whitespace_knows>\n${formatKnowledge(input.knowledge)}\n</what_whitespace_knows>`,
+    `<school_bells>\n${input.bells ?? "Not set up."}\n</school_bells>`,
     `<life_areas>\n${input.areas.map((a) => a.name).join(", ") || "None"}\n</life_areas>`,
     `<current_plan>\n${formatRefs(input.refs, input.timeZone, input.todayKey)}\n</current_plan>`,
     `<automations>\n${input.templates?.length ? input.templates.map(automationLine).join("\n") : "None."}\n</automations>`,
