@@ -14,6 +14,7 @@ import {
 } from "@/lib/domain/templates";
 import { isGoogleEvent } from "@/lib/domain/google";
 import type { Clarify, ClarifyField } from "@/features/assistant/plan-types";
+import { DEFAULT_SESSION_MINUTES, oneOffByNature, typicalEventMinutes, typicalWorkMinutes } from "./common-sense";
 import type { Commitment, ContextAttributes, Goal, Habit, HabitCadence, LifeAreaRecord, Task, TaskRepeat, Weekday } from "@/lib/domain/types";
 import { WEEKDAYS } from "@/lib/domain/types";
 import { expandEvent } from "@/lib/scheduling/recurrence";
@@ -179,6 +180,8 @@ export type ActionSpec =
       lifeAreaId: string | null;
       /** "Make room": lower-priority sessions in the way move elsewhere when it doesn't fit. */
       makeRoom?: boolean;
+      /** A sensible amount Whitespace filled in because nobody said ("About 3 hours in total."). */
+      assumed?: string | null;
     }
   | {
       /**
@@ -536,21 +539,22 @@ function assessEvent(raw: Intent, world: World): Assessment {
     }
   }
 
-  // One time or repeating. Only ask when it reads like a routine (weekday given, no calendar date).
+  // Fill gaps with common sense instead of asking: say what was assumed, Undo fixes a wrong guess.
+  const assumptions: string[] = intent.assumption ? [intent.assumption] : [];
+  let filled = intent;
+
+  // One time or repeating. Never asked: a final, game or appointment happens once by its
+  // nature, and a bare weekday on anything else means this one, with a note to make it repeat.
   if (intent.recurrence === null) {
     const looksRoutine = !!intent.date?.weekday && !intent.date.isoDate && intent.date.week === null;
-    if (looksRoutine || intent.days.length) {
+    if ((looksRoutine || intent.days.length) && !oneOffByNature(intent.title)) {
       const day = weekdayName(intent.days[0] ?? weekdayOf(date));
-      return needs(intent, "recurrence", title, `Is that every ${day} or just this ${day}?`, [
-        `Every ${day}`,
-        "Just this week",
-      ]);
+      assumptions.push(`Just this ${day}. Say "every week" to make it repeat.`);
     }
+    filled = { ...filled, recurrence: "once", days: [] };
   }
 
   // Fill gaps from what the user already has: the same activity's usual time and length.
-  let assumed: string | null = null;
-  let filled = intent;
   let times = eventTimes(filled);
   if ("missing" in times) {
     const known = usual(world, intent.title);
@@ -559,20 +563,28 @@ function assessEvent(raw: Intent, world: World): Assessment {
       const usedLength = times.missing === "duration" && known.durationMinutes;
       if (usedTime) {
         filled = { ...filled, startTime: known.startTime, durationMinutes: known.durationMinutes, endTime: null };
-        assumed = `Your usual time for ${known.title}.`;
+        assumptions.push(`Your usual time for ${known.title}.`);
       } else if (usedLength) {
         filled = { ...filled, durationMinutes: known.durationMinutes, endTime: null };
-        assumed = `Same length as your usual ${known.title}.`;
+        assumptions.push(`Same length as your usual ${known.title}.`);
       }
       times = eventTimes(filled);
     }
   }
+  // A start but no length: the typical length for this kind of thing (a final ~2 hours, a lesson ~1).
+  if ("missing" in times && times.missing === "duration" && filled.startTime && !filled.endTime && !filled.durationMinutes) {
+    const typical = typicalEventMinutes(intent.title);
+    filled = { ...filled, durationMinutes: typical.minutes };
+    assumptions.push(`Set for ${typical.label}. Change it if it runs longer.`);
+    times = eventTimes(filled);
+  }
   if ("missing" in times) {
     if (times.missing === "time") return needs(intent, "time", title, `What time does ${lower(title)} start?`);
-    return needs(intent, "duration", title, `How long does ${lower(title)} usually last?`, DURATION_CHOICES);
+    return needs(intent, "duration", title, `When does ${lower(title)} end?`, DURATION_CHOICES);
   }
+  const assumed = assumptions.length ? assumptions.join(" ") : null;
 
-  const rec = recurrenceFor(intent, date);
+  const rec = recurrenceFor(filled, date);
   return {
     status: "ready",
     intent,
@@ -795,12 +807,19 @@ function assessPlanTime(intent: Intent, world: World): Assessment {
 
   let amount = planAmount(intent);
   if (!amount && task?.estimatedMinutes) amount = { type: "total", minutes: task.estimatedMinutes };
+  // No amount given: a sensible one for this kind of work, said on the card. Never a question.
+  let assumed: string | null = intent.assumption ?? null;
   if (!amount) {
     if (intent.sessionCount && !intent.sessionMinutes) {
-      return needs(intent, "duration", title, `How long should each ${lower(title)} session be?`, ["30 minutes", "45 minutes", "1 hour"]);
+      amount = planAmount({ ...intent, sessionMinutes: DEFAULT_SESSION_MINUTES });
+      assumed = [assumed, `${DEFAULT_SESSION_MINUTES} minutes each.`].filter(Boolean).join(" ");
+    } else {
+      const typical = typicalWorkMinutes(title);
+      amount = { type: "total", minutes: typical.minutes };
+      assumed = [assumed, `About ${typical.label} in total.`].filter(Boolean).join(" ");
     }
-    return needs(intent, "amount", title, `About how much time do you need for ${lower(title)}?`, ["1 hour", "2 hours", "3 hours"]);
   }
+  if (!amount) return needs(intent, "amount", title, `About how much time do you need for ${lower(title)}?`, ["1 hour", "2 hours", "3 hours"]);
 
   const deadlineDate = resolveDateRef(intent.deadline, world.todayKey, world.weekStartsOn);
   let deadlineTime = intent.deadlineTime;
@@ -830,6 +849,7 @@ function assessPlanTime(intent: Intent, world: World): Assessment {
       taskId: task?.id ?? null,
       lifeAreaId: lifeAreaId(world, intent.area) ?? task?.lifeAreaId ?? null,
       makeRoom: intent.makeRoom,
+      assumed,
     },
   };
 }

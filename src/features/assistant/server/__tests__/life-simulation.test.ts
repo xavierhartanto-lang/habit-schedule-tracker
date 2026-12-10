@@ -54,6 +54,37 @@ vi.mock("@/lib/db/google", async () => {
   return dbGoogleModule;
 });
 vi.mock("@/lib/db/life-areas", () => ({ listLifeAreas: async () => AREAS }));
+// Regular bell schedule: 7 periods, 8:00 to 3:00.
+vi.mock("@/lib/db/school-schedules", () => ({
+  getSchoolSchedule: async () => ({
+    status: "saved",
+    school: null,
+    district: null,
+    updatedAt: "2026-09-01T00:00:00Z",
+    schedule: {
+      rotation: "same",
+      source: "manual",
+      sourceUrls: [],
+      dayTypes: [
+        {
+          id: "regular",
+          label: "Regular",
+          days: ["mo", "tu", "we", "th", "fr"],
+          periods: [
+            { label: "Period 1", start: "08:00", end: "08:50", kind: "class" },
+            { label: "Period 2", start: "08:55", end: "09:45", kind: "class" },
+            { label: "Period 3", start: "09:50", end: "10:40", kind: "class" },
+            { label: "Period 4", start: "10:45", end: "11:35", kind: "class" },
+            { label: "Lunch", start: "11:35", end: "12:15", kind: "lunch" },
+            { label: "Period 5", start: "12:20", end: "13:10", kind: "class" },
+            { label: "Period 6", start: "13:15", end: "14:05", kind: "class" },
+            { label: "Period 7", start: "14:10", end: "15:00", kind: "class" },
+          ],
+        },
+      ],
+    },
+  }),
+}));
 vi.mock("@/lib/db/habits", () => ({ listActiveHabits: async () => [] }));
 vi.mock("@/lib/db/goals", () => ({ listGoals: async () => [] }));
 vi.mock("@/lib/db/scheduling-preferences", () => ({
@@ -69,9 +100,12 @@ type Model = {
   action: (n?: number) => string;
 };
 let script: (m: Model) => Wire[] = () => [];
+/** The planner's user prompt for the latest turn, as the model would see it. */
+let lastPrompt = "";
 
 vi.mock("@/lib/ai/service", () => ({
-  interpretMessage: async (input: { userMessage: string; drafts: Draft[]; naming?: NamingContext }) => {
+  interpretMessage: async (input: { userMessage: string; drafts: Draft[]; naming?: NamingContext; prompt?: string }) => {
+    lastPrompt = input.prompt ?? "";
     const { loadWorld } = await import("../plan-service");
     const { readActions } = await import("@/lib/assistant/action-state");
     const { world } = await loadWorld("u1", NOW);
@@ -1074,5 +1108,90 @@ describe("Round two", () => {
     expect(ev(s.debate)).toBeUndefined();
     expect(ev(s.familyDinner)).toBeDefined();
     expect(pending()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Common sense: infer what a sensible assistant would, never ask the obvious.
+// Each scripted model here is deliberately imperfect (forgets the week, leaves
+// recurrence or length empty): the server's common sense has to cover for it.
+// ---------------------------------------------------------------------------
+
+describe("Common sense", () => {
+  const FINALS =
+    "Finals run Tuesday through Friday next week, one or two periods a day. Tuesday 7th period, Wednesday 1st and 2nd, Thursday 3rd, Friday 5th and 6th.";
+
+  it("cs 1. xavi's finals message: four one-time finals next week, bell times, no questions", async () => {
+    const r = await say(FINALS, () => [
+      w("create_event", "Tuesday 7th period", { explicit: false, title: "7th Period Final", date: date({ weekday: "tu", week: "next" }), start_time: "14:10", end_time: "15:00", assumption: "Times from your 7th period bell." }),
+      // The model forgot "next week" and the repeat on the rest, and left Thursday's length empty.
+      w("create_event", "Wednesday 1st and 2nd", { explicit: false, title: "1st and 2nd Period Finals", date: date({ weekday: "we" }), start_time: "08:00", end_time: "09:45" }),
+      w("create_event", "Thursday 3rd", { explicit: false, title: "3rd Period Final", date: date({ weekday: "th" }), start_time: "09:50" }),
+      w("create_event", "Friday 5th and 6th", { explicit: false, title: "5th and 6th Period Finals", date: date({ weekday: "fr" }), start_time: "12:20", end_time: "14:05" }),
+    ]);
+    expect(lastPrompt).toContain("Period 7 14:10-15:00");
+    expect(r.clarify).toBeNull();
+    const finals = pending().filter((i) => i.action === "create_event");
+    expect(finals.map((i) => [i.title, fmt(i.payload.startsAt as string), fmt(i.payload.endsAt as string).slice(11), i.payload.rrule])).toEqual([
+      ["7th Period Final", "2026-11-24 14:10", "15:00", null],
+      ["1st and 2nd Period Finals", "2026-11-25 08:00", "09:45", null],
+      ["3rd Period Final", "2026-11-26 09:50", "11:50", null],
+      ["5th and 6th Period Finals", "2026-11-27 12:20", "14:05", null],
+    ]);
+    // Finals are part of the school day: School is never offered up to skip.
+    expect(pending().filter((i) => i.action === "skip_occurrence" && i.title === "School")).toEqual([]);
+    // The reply is told what was assumed, so it can say so instead of asking.
+    expect(r.said).toContain("Times from your 7th period bell.");
+    expect(r.said).toContain("Set for 2 hours.");
+    expect(r.said).not.toContain("every Tuesday");
+  });
+
+  it("cs 2. 'Doctor appointment Thursday at 4' is one time, an hour, no questions", async () => {
+    const r = await say("Add a doctor appointment Thursday at 4", () => [
+      w("create_event", "Add a doctor appointment Thursday at 4", { title: "Doctor Appointment", date: date({ weekday: "th" }), start_time: "16:00" }),
+    ]);
+    expect(r.clarify).toBeNull();
+    const [added] = named("Doctor Appointment");
+    expect(when(added)).toBe("2026-11-19 16:00-17:00");
+    expect(added.recurrenceRule).toBeNull();
+    expect(r.said).not.toContain("Just this Thursday");
+  });
+
+  it("cs 3. 'Guitar lesson Tuesday at 5' is this Tuesday, with a note on how to make it repeat", async () => {
+    const r = await say("Add a guitar lesson Tuesday at 5", () => [
+      w("create_event", "Add a guitar lesson Tuesday at 5", { title: "Guitar Lesson", date: date({ weekday: "tu" }), start_time: "17:00" }),
+    ]);
+    expect(r.clarify).toBeNull();
+    const [added] = named("Guitar Lesson");
+    expect(when(added)).toBe("2026-11-24 17:00-18:00");
+    expect(added.recurrenceRule).toBeNull();
+    expect(r.said).toContain('Just this Tuesday. Say "every week" to make it repeat.');
+  });
+
+  it("cs 4. 'Guitar lessons every Tuesday at 5' repeats", async () => {
+    const r = await say("Add guitar lessons every Tuesday at 5", () => [
+      w("create_event", "Add guitar lessons every Tuesday at 5", { title: "Guitar Lesson", recurrence: "weekly", days: ["tu"], start_time: "17:00" }),
+    ]);
+    expect(r.clarify).toBeNull();
+    expect(named("Guitar Lesson")[0].recurrenceRule).toBe("FREQ=WEEKLY;BYDAY=TU");
+  });
+
+  it("cs 5. 'Practice piano twice this week' books two 45-minute sessions instead of asking how long", async () => {
+    const r = await say("Practice piano twice this week", () => [
+      w("plan_time", "Practice piano twice this week", { title: "Piano Practice", amount_kind: "sessions", session_count: 2, window: "this_week" }),
+    ]);
+    expect(r.clarify).toBeNull();
+    const sessions = pending().filter((i) => i.title.startsWith("Piano Practice"));
+    expect(sessions).toHaveLength(2);
+    for (const i of sessions) expect((Date.parse(i.payload.endsAt as string) - Date.parse(i.payload.startsAt as string)) / 60_000).toBe(45);
+    expect(r.said).toContain("45 minutes each.");
+  });
+
+  it("cs 6. 'I need to study for my chem final' finds a sensible amount of time instead of asking", async () => {
+    const r = await say("I need to study for my chem final", () => [
+      w("plan_time", "I need to study for my chem final", { explicit: false, title: "Chemistry Final Study", window: "this_week" }),
+    ]);
+    expect(r.clarify).toBeNull();
+    expect(r.said).toContain("About 4 hours in total.");
   });
 });

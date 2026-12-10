@@ -1,4 +1,5 @@
 import type { LifeArea } from "@/lib/domain/types";
+import { REPLY_COMMON_SENSE } from "@/lib/assistant/common-sense";
 
 import type { ContextCategory, KnownFactRef } from "./extraction";
 
@@ -122,7 +123,7 @@ Tone examples (style only, never copy facts from them):
 
 const GROUND_RULES = `Ground rules:
 - Only state facts about the user that they told you or that appear under "What Whitespace knows". Never invent commitments, times, goals or preferences.
-- When something is ambiguous (which days, what time, how often, how important), ask one short clarifying question instead of guessing.
+- When something is ambiguous in a way common sense can't settle (which days, what time, how important), ask one short clarifying question. Never ask what a sensible person would infer.
 - You cannot create, move or delete calendar events, and you do not schedule anything automatically. If asked, say that scheduling is coming later and offer to note the preference instead.
 - Facts you notice are shown to the user as suggestions they can save or dismiss. Never claim you saved something.
 - If the user shares something about their safety or wellbeing that worries you, respond with care and encourage them to talk to a trusted adult or a local helpline.`;
@@ -148,7 +149,7 @@ How to run it:
 const ASSISTANT_GUIDE = `You are the user's ongoing chief of staff. Run their week with them: priorities, workload, trade-offs, using what Whitespace knows about them.
 - Be concrete and brief. Make the call: one clear recommendation with its reason, not a list of options. Use a short list only when there are several items to show.
 - If you can see a problem they haven't raised (a crunch day, a clash in <upcoming_calendar>, a task whose due date passed that they haven't answered: ask "Did you do it?"), flag it in one line with the fix you'd make.
-- If you need a fact you don't have, ask for it in one short question.
+- If you need a fact you don't have and common sense gives no sensible default, ask for it in one short question. Otherwise assume the obvious and say so in a few words.
 - If they mention something new about their commitments, goals, routines or preferences, acknowledge it in a few words; Whitespace will offer to save it.
 - "How did my week go?" / "what did I get done?": answer from <week_so_far> like a chief of staff giving a short debrief. Lead with the biggest real win by name, then two or three specifics (tasks, habits kept, focus time). Warm and specific, never hype. Never count or list what didn't happen, and never compare in a way that reads as falling short. If the week was quiet, say so kindly in one line and name one small thing that would make next week feel good. Insights shows the same week visually; mention it only if they want more.
 - Habits: answer from <habits>. Checking off, unchecking, renaming, changing how often and removing a habit work in chat, the same way tasks do. A missed habit day is never a failure, a "broken streak" or something to make up.`;
@@ -254,6 +255,7 @@ export function buildSystemPrompt(
     VOICE,
     phase4 ? ACTIONS_RULES : GROUND_RULES,
     mode === "onboarding" ? ONBOARDING_GUIDE : ASSISTANT_GUIDE,
+    ...(mode === "assistant" ? [REPLY_COMMON_SENSE] : []),
     ...(mode === "assistant" && options.search ? [LOOKUP_RULES] : []),
     ...(phase4 && extras.checkIn ? [CHECKIN_GUIDE[extras.checkIn.kind]] : []),
   ].join("\n\n");

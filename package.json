@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:judgment": "WHITESPACE_LIVE_EVAL=1 vitest run src/lib/assistant/__tests__/judgment.live.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

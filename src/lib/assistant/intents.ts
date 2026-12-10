@@ -137,6 +137,7 @@ const WireIntent = z.object({
   email_subject: z.string().nullish().describe("save_template: the subject line, only if the user stated one."),
   recipients_change: z.enum(RECIPIENT_CHANGES).nullish().describe("save_template edit: add = put email_to on the list, remove = take email_to off, replace = email_to is the whole new list."),
   template_values: z.array(z.string()).nullish().describe('send_email from a template: "name=value" for each placeholder value the user stated in this message, e.g. "grade=7". Never a guess.'),
+  assumption: z.string().nullish().describe("What you inferred with common sense that the user didn't say, in a few plain words (\"Times from your 7th period bell.\"). Null if nothing."),
 });
 
 export const PlannerWireSchema = z.object({
@@ -226,6 +227,7 @@ const ApiIntent = z.object({
   template_values: z
     .array(z.string())
     .describe('send_email from a template: "name=value" for each placeholder value the user stated in this message ("grade=7", "materials=worksheet 4"). Empty if they stated none. Never a guess.'),
+  assumption: apiText('What you inferred with common sense that the user didn\'t say, in a few plain words ("Times from your 7th period bell.", "Next week, like the rest of finals.").'),
 });
 
 export const PlannerApiSchema = z.object({
@@ -339,6 +341,8 @@ export type Intent = {
   recipientsChange: (typeof RECIPIENT_CHANGES)[number] | null;
   /** send_email from a template: placeholder values the user stated, already checked against their words. */
   templateValues: Record<string, string>;
+  /** What the planner inferred with common sense ("Times from your 7th period bell."), shown so the user can correct it. */
+  assumption?: string | null;
 };
 
 /** Unfinished intent the assistant is still asking about. Stored on the conversation. */
@@ -443,6 +447,7 @@ export function toIntent(raw: WireIntentT): Intent {
     emailSubject: clean(raw.email_subject, 200),
     recipientsChange: raw.recipients_change ?? null,
     templateValues: templateValues(raw.template_values),
+    assumption: clean(raw.assumption, 160),
   };
 }
 
@@ -549,6 +554,7 @@ export function mergeIntent(draft: Intent, next: Intent): Intent {
     emailSubject: pick(draft.emailSubject, next.emailSubject),
     recipientsChange: pick(draft.recipientsChange, next.recipientsChange),
     templateValues: { ...draft.templateValues, ...next.templateValues },
+    assumption: next.assumption ?? draft.assumption ?? null,
   };
 }
 

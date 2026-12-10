@@ -11,6 +11,7 @@ import type { RefTable } from "./assess";
 import { calendarTable, clockLabel, shortDate } from "./dates";
 import { actionLine, stateLine, type ActionContext } from "./action-state";
 import type { NamingContext } from "./naming";
+import { PLANNER_COMMON_SENSE } from "./common-sense";
 
 /**
  * Prompts for the planner (structured intents) and the extra context the
@@ -24,7 +25,7 @@ Rules
 - "evidence" is copied verbatim from <new_user_text>.
 - Dates: never compute a calendar date. Fill date.weekday ("fr"), date.week ("next" only if the user said "next Friday"/"next week"), or date.day_offset (0 today, 1 tomorrow). Use iso_date only when the user typed a calendar date like "Dec 3"; use <calendar> to write it as YYYY-MM-DD.
 - Times are 24h "HH:MM". Students mean afternoon/evening for "at 6" activities (18:00) and "at 3" after school (15:00) unless they say am.
-- Recurrence: "every Thursday" = weekly + days [th]; "every weekday" = weekdays; "every day" = daily; "every month" = monthly; "this Thursday"/"next Thursday"/a calendar date = once. If the user only said "on Thursday" for an activity, leave recurrence "none".
+- Recurrence: "every Thursday" = weekly + days [th]; "every weekday" = weekdays; "every day" = daily; "every month" = monthly; "this Thursday"/"next Thursday"/a calendar date = once. If the user only said "on Thursday", use common sense (see Common sense below): a final, game or appointment is "once"; "I have piano Thursdays" is weekly; leave recurrence "none" only when it truly could go either way.
 - One action, many messages. <active_actions> lists what this conversation is working on: things still being asked about, things on an approval card (not saved), and things recently saved. When <new_user_text> adds to or corrects one of them, return that action's type with draft_id = its id and ONLY the new or changed fields. Never start a second action for the same thing.
   "It's math tutoring" -> same action, title "Math Tutoring". "Actually Saturday" / "No, I meant Friday" -> same action, new date. "It's at 6" -> start_time 18:00. "Make that an hour" -> duration_minutes 60. "Only this week" / "just this once" -> recurrence "once". "Every Friday" -> recurrence weekly, days [fr]. "Actually it's a game" -> new title. Keep everything you are not changing empty: the server keeps the rest.
   Answers to a question ("5pm", "Thursday", "about 2 hours", "the chemistry one") work the same way. When answering "which one?", set target_ref to the chosen record.
@@ -83,7 +84,9 @@ The user describes their life casually. You turn it into the name they would wan
 - Consistency: if the activity already exists in <current_plan> or <what_whitespace_knows>, use that exact name, even if the user calls it something shorter ("basketball" -> the existing "Basketball Practice"). The same activity keeps one name everywhere.
 - plan_time for an existing task: set target_ref to that task. Whitespace names the sessions after the task, so they stay linked.
 - details: one short description sentence for extra specifics that do not belong in the title, from the user's words or established context ("Tutoring an elementary-school student in math."). "" when there is nothing useful. Never put guesses here either.
-- Titles of save_fact preferences, routines and working times can keep their times ("Focus after 8pm").`;
+- Titles of save_fact preferences, routines and working times can keep their times ("Focus after 8pm").
+
+${PLANNER_COMMON_SENSE}`;
 
 function eventLine(e: Commitment, timeZone: string): string {
   if (!e.startsAt || !e.endsAt) return `${e.title} (flexible, no time yet)`;
@@ -211,12 +214,15 @@ export function buildPlannerUserPrompt(input: {
   newUserText: string;
   knowledge?: PlannerKnowledge | null;
   templates?: AutomationTemplate[];
+  /** The school bell schedule as text (common-sense.ts formatBells), so "7th period" has a time. */
+  bells?: string | null;
 }): string {
   const history = input.recentHistory.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.content}`).join("\n");
   return [
     `Today is ${input.weekday} ${input.todayKey}. Time zone: ${input.timeZone}. Weeks start on Monday.`,
     `<calendar>\n${calendarTable(input.todayKey)}\n</calendar>`,
     `<what_whitespace_knows>\n${formatKnowledge(input.knowledge)}\n</what_whitespace_knows>`,
+    `<school_bells>\n${input.bells ?? "Not set up."}\n</school_bells>`,
     `<life_areas>\n${input.areas.map((a) => a.name).join(", ") || "None"}\n</life_areas>`,
     `<current_plan>\n${formatRefs(input.refs, input.timeZone, input.todayKey)}\n</current_plan>`,
     `<automations>\n${input.templates?.length ? input.templates.map(automationLine).join("\n") : "None."}\n</automations>`,
